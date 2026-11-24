@@ -1,5 +1,5 @@
 [project]
-name = "dossier"
+name = "dossier-agent"
 version = "0.1.0"
 description = "Evidence-first long-document research agent"
 readme = "README.md"
@@ -24,14 +24,14 @@ dev = [
 ]
 
 [project.scripts]
-dossier = "dossier.cli:main"
+dossier = "dossier_agent.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/dossier"]
+packages = ["src/dossier_agent"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

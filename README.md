@@ -1,8 +1,8 @@
-# dossier · 卷宗
+# Dossier Agent · 卷宗
 
 中文问题进，带证据的中文答案出。证据不够就说不知道。
 
-dossier 是一个长文档研究 Agent。语料是两套英文技术文档共 227 篇，加一篇 92 页论文，合计约 314 万字符。你用中文提问，它拆解问题、检索、逐条核对证据，给出带页码和章节的引用。进程被杀掉可以续跑，预算花完会停。
+Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档共 227 篇，加一篇 92 页论文，合计约 314 万字符。你用中文提问，它拆解问题、检索、逐条核对证据，给出带页码和章节的引用。进程被杀掉可以续跑，预算花完会停。
 
 > 状态：W0，只有脚手架和方案。代码从 W1 开始。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
 
@@ -117,7 +117,7 @@ DeepSeek `deepseek-flash` 按 1M token 计价：输入 cache miss 低峰 $0.15�
 ## 目录
 
 ```
-dossier/
+dossier-agent/
 ├─ README.md
 ├─ pyproject.toml
 ├─ .env.example
@@ -127,7 +127,7 @@ dossier/
 │  └─ PLAN.md                # 完整方案
 ├─ eval/
 │  └─ questions.jsonl        # 30 题，W0 产出
-├─ src/dossier/
+├─ src/dossier_agent/
 │  ├─ config.py              # 配置与预算
 │  ├─ llm.py                 # DeepSeek 客户端、计费、缓存
 │  ├─ corpus/                # 采集、解析、分块
