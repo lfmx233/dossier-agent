@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# 运行时数据
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# 语料与下载
+corpus/downloads/
+*.pdf
+
+# 环境
+.env
+
+# 评测产物
+eval/results/
+eval/report.md

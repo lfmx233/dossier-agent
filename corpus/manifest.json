@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "generated_at": null,
+  "note": "文件 sha256 由 dossier corpus fetch 回填；正文不进 Git。",
+  "sources": [
+    {
+      "id": "langgraph-docs",
+      "kind": "github",
+      "repo": "langchain-ai/docs",
+      "commit": "947c9081b77c88f69aa2442dcd38bbefeda2ad95",
+      "paths": ["src/oss/langgraph"],
+      "include": ["**/*.mdx"],
+      "expected_files": 45,
+      "expected_bytes": 892024,
+      "title": "LangGraph Docs"
+    },
+    {
+      "id": "temporal-docs",
+      "kind": "github",
+      "repo": "temporalio/documentation",
+      "commit": "04b68fe103a82ac09aae1f93c46e4a3cfcae5f53",
+      "paths": ["docs/encyclopedia", "docs/develop/python", "docs/best-practices"],
+      "include": ["**/*.mdx"],
+      "expected_files": 182,
+      "expected_bytes": 1894420,
+      "title": "Temporal Docs"
+    },
+    {
+      "id": "llama3-paper",
+      "kind": "pdf",
+      "url": "https://arxiv.org/pdf/2407.21783v3",
+      "expected_pages": 92,
+      "expected_chars": 356819,
+      "title": "The Llama 3 Herd of Models"
+    }
+  ]
+}
