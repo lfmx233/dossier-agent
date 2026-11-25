@@ -491,10 +491,10 @@ PDF 来源带页码：`Llama 3 Herd · §3.3 Scaling laws · p.14`。
 
 - [x] 建仓库、README、本方案、pyproject、.gitignore、.env.example
 - [x] 语料源调研与规模核算
-- [ ] corpus fetch + manifest 落 sha256
-- [ ] mdx/PDF 解析与分块，输出统计
-- [ ] 30 题初稿（gold 可先粗）
-- [ ] BM25 baseline 跑通，记录 recall@8
+- [x] corpus fetch + manifest 落 sha256
+- [x] mdx/PDF 解析与分块，输出统计
+- [x] 30 题初稿（gold 可先粗）
+- [x] BM25 baseline 跑通，记录 recall@8
 
 验收：`dossier corpus fetch` 一条命令重建语料；统计与题目进仓库；baseline 有数。
 
