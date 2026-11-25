@@ -17,12 +17,12 @@ from ..citations import check_claim
 from ..llm.client import LLMError
 
 VERIFY_SYSTEM = """You are a strict citation verifier.
-For each item, decide whether the quote supports the claim.
+For each item, decide whether at least one of its supplied quotes alone supports the claim.
 Return one JSON object: {"verdicts": [{"id": 0, "verdict": "yes|partial|no", "reason": "one short Chinese sentence"}]}.
-- yes: the quote alone entails the claim.
-- partial: the quote is related but does not establish the whole claim.
-- no: the quote does not support the claim, or states something different.
-Do not use outside knowledge. Judge only the supplied quote."""
+- yes: one quote alone entails the claim.
+- partial: the quotes are related but none alone establishes the whole claim.
+- no: none of the quotes supports the claim, or they state something different.
+Do not use outside knowledge. Judge only the supplied quotes."""
 
 
 def verify(
@@ -163,12 +163,15 @@ def _user_prompt(claims: Sequence[dict[str, Any]], eligible: Sequence[int]) -> s
     lines = []
     for index in eligible:
         claim = claims[index]
-        quote = ""
-        if claim["citations"]:
-            quote = str(claim["citations"][0].get("quote") or "")
-        lines.append(
-            f"[{index}] claim: {claim['text']}\nquote: {quote}\n"
+        quotes = [
+            str(citation.get("quote") or "")
+            for citation in claim["citations"]
+            if isinstance(citation, dict)
+        ]
+        rendered = "\n".join(
+            f"quote {number}: {quote}" for number, quote in enumerate(quotes, start=1)
         )
+        lines.append(f"[{index}] claim: {claim['text']}\n{rendered}\n")
     return "\n".join(lines)
 
 
