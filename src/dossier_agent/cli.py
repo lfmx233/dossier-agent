@@ -1,8 +1,8 @@
 """Command line entry point.
 
-W0 surface: fetch the pinned corpus, parse it, chunk it, index it, and run
-the retrieval baseline. Later milestones add ask/serve on top of the same
-pieces.
+W1 surface: fetch and index the pinned corpus, ask one question through
+the retrieve/rerank/cite path, and check a citation. The agent loop and
+HTTP API arrive in later milestones.
 """
 
 from __future__ import annotations
@@ -102,8 +102,59 @@ def cmd_index_build(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"[index] {count:,} chunks indexed at {get_settings().db_path}")
-    print(f"[index] docs={info['docs']:,} chars={info['chars']:,}")
+    print(f"[index] schema=v{info['schema_version']} docs={info['docs']:,} chars={info['chars']:,}")
     return 0
+
+
+def cmd_ask(args: argparse.Namespace) -> int:
+    from .ask import ask
+
+    try:
+        result = ask(
+            args.question,
+            top_k=args.k,
+            search_query=args.en_query,
+            use_rerank=not args.no_rerank,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    print(result["answer"])
+    for warning in result.get("warnings") or []:
+        print(f"\n[warning] {warning}")
+    trace = result.get("trace") or {}
+    timings = trace.get("timings_ms") or {}
+    print(
+        f"\n[candidates {trace.get('candidates', 0)} | top {trace.get('top_k', 0)}"
+        f" | citations {len(result.get('citations') or [])}"
+        f" | rerank_llm {str((trace.get('rerank') or {}).get('used_llm', False)).lower()}"
+        f" | {timings.get('total', 0)} ms]"
+    )
+    return 0
+
+
+def cmd_cite_check(args: argparse.Namespace) -> int:
+    from .citations import check_citation
+    from .index.store import connect, get_chunks
+
+    conn = connect()
+    try:
+        chunk = get_chunks(conn, [args.chunk_id]).get(args.chunk_id)
+    finally:
+        conn.close()
+    evidence = {args.chunk_id: chunk} if chunk else {}
+    check = check_citation(args.chunk_id, args.quote, evidence)
+    payload = {
+        "chunk_id": check.chunk_id,
+        "status": check.status,
+        "reason": check.reason,
+        "quote": check.quote,
+    }
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0 if check.ok else 1
 
 
 def cmd_eval_baseline(args: argparse.Namespace) -> int:
@@ -147,6 +198,21 @@ def build_parser() -> argparse.ArgumentParser:
     index_build = index_sub.add_parser("build", help="build the index from chunks.jsonl")
     index_build.set_defaults(func=cmd_index_build)
 
+    ask = sub.add_parser("ask", help="ask one question against the index")
+    ask.add_argument("question")
+    ask.add_argument("--k", type=int, default=8, help="number of evidence chunks (default 8)")
+    ask.add_argument("--en-query", dest="en_query", help="manual English search query")
+    ask.add_argument("--no-rerank", action="store_true", help="skip LLM reranking")
+    ask.add_argument("--json", action="store_true")
+    ask.set_defaults(func=cmd_ask)
+
+    cite = sub.add_parser("cite", help="citation checks")
+    cite_sub = cite.add_subparsers(dest="cite_command", required=True)
+    cite_check = cite_sub.add_parser("check", help="check one chunk_id/quote pair")
+    cite_check.add_argument("--chunk-id", required=True)
+    cite_check.add_argument("--quote", required=True)
+    cite_check.set_defaults(func=cmd_cite_check)
+
     ev = sub.add_parser("eval", help="offline evaluation")
     ev_sub = ev.add_subparsers(dest="eval_command", required=True)
     baseline = ev_sub.add_parser("baseline", help="BM25 retrieval baseline")
@@ -157,6 +223,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            # Captured output (CI, pipes) is UTF-8; an interactive console
+            # keeps its own encoding because the code page may be GBK.
+            encoding = None if stream.isatty() else "utf-8"
+            stream.reconfigure(encoding=encoding, errors="replace")
+        except (AttributeError, ValueError):
+            pass
     parser = build_parser()
     args = parser.parse_args(argv)
     return args.func(args)

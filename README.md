@@ -2,9 +2,9 @@
 
 中文问题进，带证据的中文答案出。证据不够就说不知道。
 
-Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档共 227 篇，加一篇 92 页论文，解析后合计约 268 万字符。你用中文提问，它拆解问题、检索、逐条核对证据，给出带页码和章节的引用。进程被杀掉可以续跑，预算花完会停。
+Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档共 227 篇，加一篇 92 页论文，采集 228 个文件，解析后合计约 268 万字符。你用中文提问，它拆解问题、检索、逐条核对证据，给出带页码和章节的引用。进程被杀掉可以续跑，预算花完会停。
 
-> 状态：W0 完成。语料、30 题和 BM25 baseline 已进仓库，记录见 [docs/W0.md](docs/W0.md)。W1 做索引、检索与引用绑定。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
+> 状态：W1 完成。语料、30 题、BM25 baseline，以及检索、重排、引用核验链路已进仓库，记录见 [docs/W0.md](docs/W0.md) 与 [docs/W1.md](docs/W1.md)。W2 做 Agent 主循环、核验第三步与断点恢复。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
 
 ## 它要解决的三个问题
 
@@ -19,9 +19,9 @@ Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档
 | 步骤 | 做什么 | 落盘 |
 | --- | --- | --- |
 | 规划 | 中文问题拆成 2–4 个子问题，生成英文检索词 | sub_questions、search_queries |
-| 检索 | BM25 两路召回，RRF 融合，LLM 重排，邻居扩展 | 候选 chunk、分数、通道 |
+| 检索 | 正文 BM25 召回，标题命中加分，RRF 融合，LLM 重排，邻居扩展 | 候选 chunk、分数、通道 |
 | 阅读 | 抽取与子问题相关的段落 | 证据池 |
-| 核验 | 每条 claim 绑定原文 span，程序核对 + 模型判断 | claim、quote、verdict |
+| 核验 | 每条 claim 绑定原文 span，程序核对 + 模型判断（W1 已做程序两步，模型判断在 W2） | claim、quote、verdict |
 | 回答 | 组织答案；证据不足则拒答或列出缺口 | answer、citations |
 | 记账 | 记录 token、费用、耗时、缓存命中 | llm_calls、cost |
 
@@ -37,24 +37,29 @@ Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档
 
 两套文档讲的是同一件事的两条路线：LangGraph 用 checkpoint 保存图状态，Temporal 用 event history 重放工作流。跨文档比较是评测里最难的一类题。论文用来测长文档、表格和页码引用。
 
-正文不进 Git。`corpus/manifest.json` 记录仓库、commit、文件数、sha256；`dossier corpus fetch` 按清单重建。文档和论文版权归原项目，仓库只放采集脚本、清单和评测题。
+正文不进 Git。`corpus/manifest.json` 记录仓库、commit、文件数、sha256；`dossier corpus build` 按清单重建。文档和论文版权归原项目，仓库只放采集脚本、清单和评测题。
 
 ## 快速开始
 
-W1 起可用，现在跑不起来。
+W1 已经能跑通「中文问题 → 检索 → 重排 → 摘句引用」。没有 `DEEPSEEK_API_KEY` 时重排自动降级为 RRF 顺序，链路仍然可跑。
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
+python -m pip install -U pip
 pip install -e ".[dev]"
 copy .env.example .env
-# 在 .env 里填 DEEPSEEK_API_KEY
+# 填 DEEPSEEK_API_KEY 才能用 LLM 重排
 
-dossier corpus fetch
-dossier corpus index
-dossier ask "LangGraph 的 durability 三种模式和 Temporal 的恢复机制有什么区别"
-dossier eval --config agent
+dossier corpus build
+dossier index build
+dossier ask "LangGraph 的 durability 三种模式和 Temporal 的恢复机制有什么区别" `
+  --en-query "langgraph durability modes temporal event history replay"
+dossier cite check --chunk-id graph-api-5cf6d2-045 `
+  --quote "Starting in version 1.1.4, the default is 10,007 super-steps."
 ```
+
+W1 的英文检索词要手动给：规划步骤在 W2。不给 `--en-query` 时，程序只会从问题里挑英文词；问题里没有英文词会直接报错，有 `LangGraph` 这类专有名词则只按这个词检索，结果通常不够用。
 
 ## 架构
 
@@ -96,13 +101,13 @@ flowchart LR
 
 ### 默认 BM25，不默认向量库
 
-语料是英文，问题是中文，直接做 embedding 的跨语言召回并不稳。v1 的做法是让规划步骤把中文问题翻成英文检索词，再用 FTS5 的 BM25 召回；heading 单独一路召回；两路 RRF 融合后由 LLM 重排。向量通道留了接口，装了 Ollama 可以开 `nomic-embed-text` 做消融，不装也能跑。
+语料是英文，问题是中文，直接做 embedding 的跨语言召回并不稳。v1 的做法是让规划步骤把中文问题翻成英文检索词，再用 FTS5 的 BM25 召回；标题命中只在正文召回结果上加分，不单独占候选位；融合后由 LLM 重排。向量通道留了接口，装了 Ollama 可以开 `nomic-embed-text` 做消融，不装也能跑。
 
 这个选择有代价：同义改写的召回不如稠密向量。所以评测里有一组「改写鲁棒性」的题，如果 BM25 明显吃亏，W3 再把向量通道转正。
 
 ### 引用必须绑定 span
 
-模型编造引用是 RAG 最常见的失败。这里引用不是让模型写个编号，而是要求它返回原文摘句。程序做三件事：检查 chunk_id 存在、检查 quote 是 chunk 的子串（归一化空白后）、让模型判断 quote 是否支持 claim。三步有一歩不过，claim 降级为「未证实」，不进最终答案。
+模型编造引用是 RAG 最常见的失败。这里引用不是让模型写个编号，而是要求它返回原文摘句。程序做三件事：检查 chunk_id 存在、检查 quote 是 chunk 的子串（归一化空白后）、让模型判断 quote 是否支持 claim。三步有一步不过，claim 降级为「未证实」，不进最终答案。
 
 ### 状态存 SQLite
 
@@ -110,9 +115,9 @@ flowchart LR
 
 ## 成本
 
-DeepSeek `deepseek-flash` 按 1M token 计价：输入 cache miss 低峰 $0.15、高峰 $0.3；cache hit 低峰 $0.003、高峰 $0.006；输出低峰 $0.6、高峰 $1.2。高峰是 UTC 周一至周五 01:00–04:00 和 06:00–10:00。
+DeepSeek 按 token 计价，单价随官方调价和时段变化，这里按每百万输入 $0.15、输出 $0.6 的保守档估算，实际以账单为准。
 
-一次问答 4–6 次调用，约 5 万输入 token、3 千输出 token，低峰成本约 $0.009。30 题 × 3 套配置加消融，$5 以内。预算上限按单题 $0.03 写死，超了就降级回答。
+一次问答 4–6 次调用，约 5 万输入 token、3 千输出 token，按上述单价约 $0.009。30 题 × 3 套配置加消融，$5 以内。预算上限按单题 $0.03 写死，超了就降级回答。
 
 ## 目录
 
@@ -124,18 +129,23 @@ dossier-agent/
 ├─ corpus/
 │  └─ manifest.json          # 语料清单，固定 commit 与 sha256
 ├─ docs/
-│  └─ PLAN.md                # 完整方案
+│  ├─ PLAN.md                # 完整方案
+│  ├─ W0.md                  # 语料与 baseline 记录
+│  └─ W1.md                  # 检索与引用验收记录
 ├─ eval/
-│  └─ questions.jsonl        # 30 题，W0 产出
+│  ├─ questions.jsonl        # 30 题，W0 产出
+│  ├─ corpus_stats.json      # 语料统计
+│  └─ w1_acceptance.json     # W1 五题验收结果
 ├─ src/dossier_agent/
-│  ├─ config.py              # 配置与预算
-│  ├─ llm.py                 # DeepSeek 客户端、计费、缓存
+│  ├─ config.py              # 运行时路径与配置
+│  ├─ ask.py                 # 检索 → 重排 → 摘句的单链路
+│  ├─ citations.py           # 引用核验、摘句、答案组装
+│  ├─ cli.py
 │  ├─ corpus/                # 采集、解析、分块
-│  ├─ index/                 # FTS5、可选向量、融合
-│  ├─ agent/                 # 状态机、规划、检索、核验、记忆
-│  ├─ api/                   # FastAPI 与单页前端
-│  ├─ eval/                  # 跑题、判定、报表
-│  └─ cli.py
+│  ├─ index/                 # SQLite schema、FTS5、RRF、邻居扩展
+│  ├─ retrieval/             # LLM 重排
+│  ├─ llm/                   # DeepSeek 客户端
+│  └─ eval/                  # BM25 baseline
 ├─ tests/
 └─ data/                     # 运行时数据，不进 Git
 ```
@@ -145,7 +155,7 @@ dossier-agent/
 | 阶段 | 时间 | 内容 | 验收 |
 | --- | --- | --- | --- |
 | W0 | 2 天 | 脚手架、语料采集、解析分块、30 题初稿、BM25 baseline | ✅ 2026-11-25，见 [docs/W0.md](docs/W0.md) |
-| W1 | 5 天 | 索引、检索、重排、引用绑定、CLI | 单题能跑通，引用可回查 |
+| W1 | 5 天 | 索引、检索、重排、引用绑定、CLI | ✅ 2026-11-25，见 [docs/W1.md](docs/W1.md) |
 | W2 | 5 天 | Agent 主循环、核验、拒答、预算、断点 | kill 后能续跑；无答案题会拒答 |
 | W3 | 5 天 | 记忆、API、前端、评测与消融 | 30 题一键跑；报告出数 |
 | W4 | 3 天 | 打磨、录屏、文档、便携验证 | 换机器能装；3 分钟 demo |

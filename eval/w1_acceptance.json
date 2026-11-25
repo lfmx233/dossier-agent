@@ -1,0 +1,52 @@
+[
+  {
+    "id": "lg-02",
+    "type": "single_doc",
+    "citations": 12,
+    "bad_quotes": 0,
+    "gold_hit": true,
+    "gold_quote": "Starting in version 1.1.4, the default is 10,007 super-steps.",
+    "first_quote": "Your LangGraph @[`StateGraph`] reached the maximum number of steps before hitting a stop condition.",
+    "answer_chars": 2549
+  },
+  {
+    "id": "tp-01",
+    "type": "single_doc",
+    "citations": 12,
+    "bad_quotes": 0,
+    "gold_hit": true,
+    "gold_quote": "As a precautionary measure, the Workflow Execution's Event History is limited to 51,200 Events or 50 MB and will warn you after 10,240 Events or 10 MB.",
+    "first_quote": "The Temporal Service stores the complete Event History for the entire lifecycle of a Workflow Execution.",
+    "answer_chars": 3029
+  },
+  {
+    "id": "pa-02",
+    "type": "single_doc",
+    "citations": 12,
+    "bad_quotes": 0,
+    "gold_hit": true,
+    "gold_quote": "Our token vocabulary combines 100K tokens from the tiktoken3",
+    "first_quote": "Our token vocabulary combines 100K tokens from the tiktoken3",
+    "answer_chars": 1812
+  },
+  {
+    "id": "cx-02",
+    "type": "cross_doc",
+    "citations": 12,
+    "bad_quotes": 0,
+    "gold_hit": true,
+    "gold_quote": "Activities have a default Retry Policy with unlimited attempts and exponential backoff.",
+    "first_quote": "- **The default is unlimited.**",
+    "answer_chars": 2128
+  },
+  {
+    "id": "tb-03",
+    "type": "table",
+    "citations": 12,
+    "bad_quotes": 0,
+    "gold_hit": true,
+    "gold_quote": "As a precautionary measure, the Workflow Execution's Event History is limited to 51,200 Events or 50 MB and will warn you after 10,240 Events or 10 MB.",
+    "first_quote": "The Temporal Service logs a warning after 10,240 Events and periodically logs additional warnings as new Events are added.",
+    "answer_chars": 2646
+  }
+]

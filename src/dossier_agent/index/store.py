@@ -1,10 +1,13 @@
-"""SQLite storage and BM25 retrieval.
+"""SQLite storage, schema migrations and lexical retrieval.
 
 Two FTS5 tables are kept: one over title+heading+body, one over
-title+heading only. The heading index is a cheap way to catch questions
-that name a section ("durability", "retry policy") but whose wording does
-not appear in the body, and the two rankings are merged with reciprocal
-rank fusion.
+title+heading only. W0 showed that treating the heading index as an
+independent RRF channel loses cross-document recall, so W1 uses it only
+as a small bonus on chunks that already came back from the body index.
+
+Neighbour expansion exists for reading context, not for citations: an
+expanded chunk never gets a citation number unless the answer explicitly
+quotes it.
 """
 
 from __future__ import annotations
@@ -13,12 +16,11 @@ import json
 import re
 import sqlite3
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Sequence
 
 from ..config import Settings, get_settings
 
-SCHEMA = """
-PRAGMA journal_mode=WAL;
+SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS chunks (
     chunk_id TEXT PRIMARY KEY,
     doc_id TEXT NOT NULL,
@@ -49,12 +51,44 @@ CREATE VIRTUAL TABLE IF NOT EXISTS headings_fts USING fts5(
 );
 """
 
-TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{1,}")
+# The index is rebuilt from chunks.jsonl, so migrations only need to be
+# additive and idempotent. A fresh database walks every entry in order.
+SCHEMA_V2 = """
+CREATE INDEX IF NOT EXISTS idx_chunks_doc_ordinal ON chunks(doc_id, ordinal);
+"""
+
+MIGRATIONS: list[tuple[int, str]] = [(1, SCHEMA_V1), (2, SCHEMA_V2)]
+SCHEMA_VERSION = MIGRATIONS[-1][0]
+SCHEMA = SCHEMA_V1
+
+TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]*|\d[\d,.]*")
 STOPWORDS = {
     "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "how",
     "in", "is", "it", "of", "on", "or", "that", "the", "this", "to", "what",
     "when", "where", "which", "who", "why", "with", "does", "do", "can",
 }
+RRF_K = 60
+
+
+def schema_version(conn: sqlite3.Connection) -> int:
+    return int(conn.execute("PRAGMA user_version").fetchone()[0])
+
+
+def migrate(conn: sqlite3.Connection) -> int:
+    """Apply pending migrations, then return the resulting version."""
+    current = schema_version(conn)
+    if current > SCHEMA_VERSION:
+        raise RuntimeError(
+            f"database schema {current} is newer than supported {SCHEMA_VERSION}"
+        )
+    for version, script in MIGRATIONS:
+        if version <= current:
+            continue
+        conn.executescript(script)
+        conn.execute(f"PRAGMA user_version = {version}")
+        conn.commit()
+        current = version
+    return current
 
 
 def connect(path: Path | None = None) -> sqlite3.Connection:
@@ -63,7 +97,9 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    migrate(conn)
     return conn
 
 
@@ -119,19 +155,42 @@ def build_from_file(settings: Settings | None = None) -> int:
 def query_terms(query: str) -> list[str]:
     seen: list[str] = []
     for match in TOKEN_RE.finditer(query.lower()):
-        term = match.group(0)
-        if term in STOPWORDS or len(term) < 2:
+        term = match.group(0).rstrip(".,")
+        if not term or term in STOPWORDS or len(term) < 2:
             continue
         if term not in seen:
             seen.append(term)
     return seen
 
 
+def _fts_variants(term: str) -> list[str]:
+    """Turn one query term into FTS5 phrases, including number variants.
+
+    unicode61 splits "10,007" into 10 and 007 and "1.1.4" into 1, 1 and 4,
+    so a plain quoted "10007" never matches a comma-formatted number. Emit
+    both the compact and the tokenised form to cover how the corpus writes
+    numbers.
+    """
+    if term[0].isdigit():
+        digits = term.replace(",", "").replace(".", "")
+        variants = [f'"{digits}"']
+        parts = [part for part in re.split(r"[,.]", term) if part]
+        if len(parts) > 1:
+            variants.append(f'"{" ".join(parts)}"')
+        if term.isdigit() and len(term) >= 4:
+            grouped = f"{int(term):,}".replace(",", " ")
+            variants.append(f'"{grouped}"')
+        return variants
+    return [f'"{term}"']
+
+
 def fts_match(query: str) -> str:
-    terms = query_terms(query)
-    if not terms:
-        return '""'
-    return " OR ".join(f'"{term}"' for term in terms)
+    variants: list[str] = []
+    for term in query_terms(query):
+        for variant in _fts_variants(term):
+            if variant not in variants:
+                variants.append(variant)
+    return " OR ".join(variants) if variants else '""'
 
 
 def search(
@@ -154,18 +213,80 @@ def search(
     return [dict(row) for row in rows]
 
 
-def rrf(lists: list[list[dict[str, Any]]], k: int = 60) -> list[dict[str, Any]]:
+def rrf(lists: list[list[dict[str, Any]]], k: int = RRF_K) -> list[dict[str, Any]]:
+    """Reciprocal rank fusion. Ties keep first-seen order (stable sort)."""
     scores: dict[str, float] = {}
     for ranking in lists:
         for rank, row in enumerate(ranking, start=1):
-            scores[row["chunk_id"]] = scores.get(row["chunk_id"], 0.0) + 1.0 / (k + rank)
+            chunk_id = row["chunk_id"]
+            scores[chunk_id] = scores.get(chunk_id, 0.0) + 1.0 / (k + rank)
     return [
         {"chunk_id": chunk_id, "score": score}
         for chunk_id, score in sorted(scores.items(), key=lambda item: -item[1])
     ]
 
 
+def retrieve(
+    conn: sqlite3.Connection,
+    queries: str | Sequence[str],
+    k: int = 30,
+    pool: int = 40,
+    heading_weight: float = 0.15,
+) -> list[dict[str, Any]]:
+    """Retrieve candidates with body BM25 plus a bounded heading bonus.
+
+    Heading matches only reorder chunks that body search already found, so
+    a heading never adds a candidate on its own. Multiple queries are
+    merged with RRF, which is what the planner emits in W2.
+    """
+    if isinstance(queries, str):
+        queries = [queries]
+    rankings: list[list[dict[str, Any]]] = []
+    for query in queries:
+        body = search(conn, query, "chunks_fts", k=pool)
+        headings = search(conn, query, "headings_fts", k=pool)
+        heading_rank = {row["chunk_id"]: rank for rank, row in enumerate(headings, start=1)}
+        ranking = []
+        for rank, row in enumerate(body, start=1):
+            chunk_id = row["chunk_id"]
+            score = 1.0 / (RRF_K + rank)
+            h_rank = heading_rank.get(chunk_id)
+            if h_rank is not None:
+                score += heading_weight / (RRF_K + h_rank)
+            ranking.append(
+                {
+                    "chunk_id": chunk_id,
+                    "score": score,
+                    "bm25": row["score"],
+                    "heading_rank": h_rank,
+                }
+            )
+        # RRF only sees rank, so the heading bonus must reorder the list
+        # before fusion; otherwise the bonus would be computed and discarded.
+        ranking.sort(key=lambda item: -item["score"])
+        rankings.append(ranking)
+    fused = rrf(rankings)
+    details: dict[str, dict[str, Any]] = {}
+    for ranking in rankings:
+        for item in ranking:
+            details.setdefault(item["chunk_id"], item)
+    merged: list[dict[str, Any]] = []
+    for item in fused[:k]:
+        row = dict(item)
+        detail = details.get(item["chunk_id"])
+        if detail:
+            row["bm25"] = detail["bm25"]
+            row["heading_rank"] = detail["heading_rank"]
+        merged.append(row)
+    return merged
+
+
 def hybrid_search(conn: sqlite3.Connection, query: str, k: int = 8) -> list[dict[str, Any]]:
+    """W0 baseline fusion (body + heading as separate channels).
+
+    Kept so `dossier eval baseline` still reproduces the numbers in
+    docs/W0.md. New code should call retrieve() instead.
+    """
     body = search(conn, query, "chunks_fts", k=k * 4)
     headings = search(conn, query, "headings_fts", k=k * 4)
     return rrf([body, headings])[:k]
@@ -181,6 +302,58 @@ def get_chunks(conn: sqlite3.Connection, chunk_ids: list[str]) -> dict[str, dict
     return {row["chunk_id"]: dict(row) for row in rows}
 
 
+def expand_neighbors(
+    conn: sqlite3.Connection,
+    chunk_ids: list[str],
+    window: int = 1,
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    """Return adjacent chunks from the same document, capped and deduped."""
+    if not chunk_ids or limit <= 0:
+        return []
+    base = get_chunks(conn, chunk_ids)
+    seen: set[str] = set(base)
+    extras: dict[str, dict[str, Any]] = {}
+    for chunk_id in chunk_ids:
+        chunk = base.get(chunk_id)
+        if chunk is None:
+            continue
+        rows = conn.execute(
+            "SELECT * FROM chunks WHERE doc_id = ? AND ordinal BETWEEN ? AND ?"
+            " ORDER BY ordinal",
+            (chunk["doc_id"], chunk["ordinal"] - window, chunk["ordinal"] + window),
+        ).fetchall()
+        for row in rows:
+            if row["chunk_id"] in seen:
+                continue
+            seen.add(row["chunk_id"])
+            item = dict(row)
+            item["expanded"] = True
+            extras[row["chunk_id"]] = item
+            if len(extras) >= limit:
+                break
+        if len(extras) >= limit:
+            break
+    return list(extras.values())
+
+
+def reading_context(
+    conn: sqlite3.Connection,
+    chunk_ids: list[str],
+    max_chunks: int = 12,
+) -> list[dict[str, Any]]:
+    """Selected evidence chunks plus neighbours, in document reading order."""
+    base = get_chunks(conn, chunk_ids)
+    originals = [base[cid] for cid in chunk_ids if cid in base]
+    for item in originals:
+        item["expanded"] = False
+    room = max(0, max_chunks - len(originals))
+    extras = expand_neighbors(conn, chunk_ids, window=1, limit=room)
+    combined = originals + extras
+    combined.sort(key=lambda row: (str(row["doc_id"]), int(row["ordinal"])))
+    return combined[:max_chunks]
+
+
 def stats(conn: sqlite3.Connection) -> dict[str, Any]:
     total = conn.execute("SELECT COUNT(*) AS n, SUM(chars) AS chars FROM chunks").fetchone()
     by_source = conn.execute(
@@ -189,6 +362,7 @@ def stats(conn: sqlite3.Connection) -> dict[str, Any]:
     docs = conn.execute("SELECT COUNT(DISTINCT doc_id) AS n FROM chunks").fetchone()
     pdf = conn.execute("SELECT COUNT(*) AS n FROM chunks WHERE page IS NOT NULL").fetchone()
     return {
+        "schema_version": schema_version(conn),
         "chunks": total["n"],
         "chars": total["chars"],
         "docs": docs["n"],

@@ -343,7 +343,7 @@ VERIFY → REFUSE（证据不足）
 
 1. **存在性**：chunk_id 在本次证据池里。
 2. **字面性**：quote 归一化（小写、压空白、去标点）后是 chunk 文本的子串。
-3. **蕴含**：模型判断 quote 是否支持 claim，输出 `yes|partial|no` 和一句理由。
+3. **蕴含**：模型判断 quote 是否支持 claim，输出 `yes|partial|no` 和一句理由。W1 实现前两步，第三步在 W2。
 
 三步全过标 `supported`；第 3 步 partial 标 `weak`；其他标 `unsupported`。最终答案只输出 supported 和 weak，weak 加「存疑」标记。unsupported 进 trace，不展示。
 
@@ -496,19 +496,19 @@ PDF 来源带页码：`Llama 3 Herd · §3.3 Scaling laws · p.14`。
 - [x] 30 题初稿（gold 可先粗）
 - [x] BM25 baseline 跑通，记录 recall@8
 
-验收：`dossier corpus fetch` 一条命令重建语料；统计与题目进仓库；baseline 有数。
+验收：`dossier corpus build` 一条命令重建语料；统计与题目进仓库；baseline 有数。
 
 ### W1（5 天）
 
-- [ ] SQLite schema 与迁移
-- [ ] FTS5 索引与两路召回
-- [ ] RRF 融合、邻居扩展
-- [ ] LLM 重排
-- [ ] 引用绑定三步核验（先做程序两步）
-- [ ] CLI：fetch/index/ask
-- [ ] 单测：解析、分块、RRF、引用核对
+- [x] SQLite schema 与迁移（v2：`idx_chunks_doc_ordinal`）
+- [x] FTS5 索引与两路召回（正文召回 + 标题加分）
+- [x] RRF 融合、邻居扩展
+- [x] LLM 重排（无 key 时降级为 RRF 顺序）
+- [x] 引用绑定三步核验（先做程序两步）
+- [x] CLI：corpus build / index build / ask / cite check
+- [x] 单测：解析、分块、RRF、引用核对
 
-验收：随便问 5 个问题，答案引用能回查原文；坏引用被拦下。
+验收：随便问 5 个问题，答案引用能回查原文；坏引用被拦下。2026-11-25 完成，5 题 × 12 条引用全部是原文子串，坏引用返回 exit 1，记录见 [W1.md](W1.md)。偏差：标题只加分、不占候选位；数字和版本号做 FTS 变体扩展；没有 `DEEPSEEK_API_KEY`，重排真机未验，已用 fake client 覆盖协议与降级路径。
 
 ### W2（5 天）
 
