@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_at": null,
+  "generated_at": "2026-11-25T18:31:27+0800",
   "note": "文件 sha256 由 dossier corpus fetch 回填；正文不进 Git。",
   "sources": [
     {
@@ -8,22 +8,37 @@
       "kind": "github",
       "repo": "langchain-ai/docs",
       "commit": "947c9081b77c88f69aa2442dcd38bbefeda2ad95",
-      "paths": ["src/oss/langgraph"],
-      "include": ["**/*.mdx"],
+      "paths": [
+        "src/oss/langgraph"
+      ],
+      "include": [
+        "**/*.mdx",
+        "**/*.md"
+      ],
       "expected_files": 45,
       "expected_bytes": 892024,
-      "title": "LangGraph Docs"
+      "title": "LangGraph Docs",
+      "fetched_files": 45,
+      "fetched_bytes": 892024
     },
     {
       "id": "temporal-docs",
       "kind": "github",
       "repo": "temporalio/documentation",
       "commit": "04b68fe103a82ac09aae1f93c46e4a3cfcae5f53",
-      "paths": ["docs/encyclopedia", "docs/develop/python", "docs/best-practices"],
-      "include": ["**/*.mdx"],
+      "paths": [
+        "docs/encyclopedia",
+        "docs/develop/python",
+        "docs/best-practices"
+      ],
+      "include": [
+        "**/*.mdx"
+      ],
       "expected_files": 182,
       "expected_bytes": 1894420,
-      "title": "Temporal Docs"
+      "title": "Temporal Docs",
+      "fetched_files": 182,
+      "fetched_bytes": 1894420
     },
     {
       "id": "llama3-paper",
@@ -31,7 +46,9 @@
       "url": "https://arxiv.org/pdf/2407.21783v3",
       "expected_pages": 92,
       "expected_chars": 356819,
-      "title": "The Llama 3 Herd of Models"
+      "title": "The Llama 3 Herd of Models",
+      "fetched_files": 1,
+      "fetched_bytes": 9833173
     }
   ]
 }

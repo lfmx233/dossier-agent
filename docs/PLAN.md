@@ -252,6 +252,8 @@ PyMuPDF 逐页抽文本，保留页码。表格用 `page.find_tables()` 抽成 M
 
 RRF，k=60，按 chunk_id 去重，取前 30。同分按通道 A 排名靠前者优先。
 
+W0 实测（见 [W0.md](W0.md)）：把 `headings_fts` 当独立通道做 RRF，top-8 命中从 0.905 掉到 0.667，标题权重降到 0.1 仍然只有 0.857。W1 改为正文召回后按标题命中加分，或只把标题命中当重排特征，不单独占候选位。
+
 ### 9.4 重排
 
 把 30 个候选压成 `id + heading + 300 字符摘要`，一次请求让模型输出前 8 的 id 和理由。解析失败就按 RRF 顺序取前 8，记 warning。
@@ -427,7 +429,7 @@ PDF 来源带页码：`Llama 3 Herd · §3.3 Scaling laws · p.14`。
 | --- | --- | --- |
 | 单文档事实 | 10 | LangGraph 4、Temporal 4、论文 2，答案有明确页码/章节 |
 | 跨文档比较 | 8 | 两套文档对同一概念的处理差异 |
-| 无答案 | 5 | 语料里确实没有，含 1 条「Dossier Agent 自身」的元问题 |
+| 无答案 | 5 | 语料里确实没有；原计划的「Dossier Agent 自身」元问题改到 W3 对话测试 |
 | 歧义澄清 | 4 | 代词指代不明或范围过宽 |
 | 表格/数字 | 3 | 论文里的表格数值，必须带页码 |
 
@@ -438,8 +440,9 @@ PDF 来源带页码：`Llama 3 Herd · §3.3 Scaling laws · p.14`。
   "id": "cmp-03",
   "type": "cross_doc",
   "question": "LangGraph 的 async durability 和 Temporal 的 event history 在崩溃恢复上有什么差别",
+  "en_query": "LangGraph async durability vs Temporal event history crash recovery",
   "gold_answer": "...",
-  "gold_evidence": [{"doc_id": "langgraph-docs", "heading": "checkpointers > Durability modes", "quote": "..."}],
+  "gold_evidence": [{"doc_id": "langgraph-docs", "path": "src/oss/langgraph/checkpointers.mdx", "page": null, "heading": "Durability modes", "quote": "..."}],
   "answerable": true,
   "needs_clarification": false,
   "notes": "评分要点：指出 async 可能丢最近一步；Temporal 靠重放，副作用要幂等"

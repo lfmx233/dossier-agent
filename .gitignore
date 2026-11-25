@@ -20,6 +20,10 @@ corpus/downloads/
 # 环境
 .env
 
+# pip 临时目录
+pip-*/
+.pip-*.log
+
 # 评测产物
 eval/results/
 eval/report.md
