@@ -310,7 +310,7 @@ VERIFY → REFUSE（证据不足）
 
 ### 10.4 幂等
 
-每个 step 的 `step_key = sha256(run_id | name | canonical(input))[:16]`。执行前查 steps 表：done 就直接读 output；running 且超过 10 分钟视为僵死，重跑。LLM 调用前查 `llm_calls(run_id, request_hash)`，命中直接返回缓存响应，不记账。
+每个 step 的 `step_key = sha256(run_id | name | canonical(input))[:16]`。执行前查 steps 表：done 就直接读 output；running 视为上次进程已死，resume 时重跑。LLM 调用前查 `llm_calls(run_id, request_hash)`，命中直接返回缓存响应，不记账。W2 没有实现 10 分钟僵死判断，也没有 run 级锁；单用户 CLI 够用，并发 resume 留到 W3。
 
 ### 10.5 断点续跑测试
 
@@ -343,7 +343,7 @@ VERIFY → REFUSE（证据不足）
 
 1. **存在性**：chunk_id 在本次证据池里。
 2. **字面性**：quote 归一化（小写、压空白、去标点）后是 chunk 文本的子串。
-3. **蕴含**：模型判断 quote 是否支持 claim，输出 `yes|partial|no` 和一句理由。W1 实现前两步，第三步在 W2。
+3. **蕴含**：模型判断 quote 是否支持 claim，输出 `yes|partial|no` 和一句理由。W2 已实现第三步；没有 API key 时跳过，claim 只标 `weak`，并在 warning 里写明「未判断语义蕴含」。
 
 三步全过标 `supported`；第 3 步 partial 标 `weak`；其他标 `unsupported`。最终答案只输出 supported 和 weak，weak 加「存疑」标记。unsupported 进 trace，不展示。
 
@@ -512,15 +512,15 @@ PDF 来源带页码：`Llama 3 Herd · §3.3 Scaling laws · p.14`。
 
 ### W2（5 天）
 
-- [ ] 状态机与 step 落盘
-- [ ] LLM 缓存与幂等
-- [ ] 预算与降级
-- [ ] 核验第三步（模型判断）
-- [ ] 拒答与澄清
-- [ ] resume 命令与 kill 测试
-- [ ] B0/B1 baseline 跑通
+- [x] 状态机与 step 落盘
+- [x] LLM 缓存与幂等
+- [x] 预算与降级
+- [x] 核验第三步（模型判断）
+- [x] 拒答与澄清
+- [x] resume 命令与 kill 测试
+- [x] B0/B1 baseline 跑通
 
-验收：kill 测试通过；无答案题拒答；单题成本可查。
+验收：kill 测试通过；无答案题拒答；单题成本可查。2026-11-25 完成，记录见 [W2.md](W2.md)。kill 测试通过；30 题冒烟中 5/5 无答案题拒答、21/21 有答案题不误拒；成本明细可查。偏差：没有 `DEEPSEEK_API_KEY`，核验第三步与 B0/B1 只有 fake client 测试；4 道歧义题在无 key 冒烟中没有澄清（3 道拒答、1 道走摘录）。
 
 ### W3（5 天）
 
@@ -581,3 +581,4 @@ PDF 来源带页码：`Llama 3 Herd · §3.3 Scaling laws · p.14`。
 | 日期 | 版本 | 改动 |
 | --- | --- | --- |
 | 2026-11-25 | v0.1 | 初稿，W0 定稿 |
+| 2026-11-25 | v0.2 | W2 完成：状态机、预算、核验第三步、拒答/resume；回填实际实现与无 key 偏差 |

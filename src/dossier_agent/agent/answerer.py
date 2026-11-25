@@ -1,0 +1,145 @@
+"""Draft an answer whose claims carry exact quotes, or fall back to extractive.
+
+The model never gets to write a citation number. It returns chunk ids and
+quotes; the verifier checks both against the evidence pool before the
+answer is rendered.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Sequence
+
+from ..citations import extractive_answer, source_label
+from ..llm.client import LLMError
+
+ANSWER_SYSTEM = """You answer questions about English technical documentation in Chinese.
+Use only the supplied evidence. Return one JSON object:
+{
+  "answer": "中文答案，2-5 段，不要写引用编号",
+  "claims": [
+    {
+      "text": "一条可核验的中文结论",
+      "covers": [0, 1],
+      "citations": [{"chunk_id": "exact id", "quote": "exact English substring"}]
+    }
+  ],
+  "missing": ["证据不足、无法确认的点"]
+}
+Rules:
+- Every claim needs at least one citation.
+- quote must be copied character-for-character from that chunk, at least 20 chars.
+- covers lists the sub-question indexes the claim answers (0-based).
+- If evidence is insufficient, return fewer claims and list the gap in missing.
+- Do not invent chunk ids, numbers, or quotes."""
+
+
+def draft(
+    question: str,
+    sub_questions: Sequence[str],
+    context_chunks: Sequence[dict[str, Any]],
+    *,
+    llm: Any = None,
+    warnings: Sequence[str] = (),
+) -> dict[str, Any]:
+    if llm is not None and getattr(llm, "available", False):
+        try:
+            data, _ = llm.chat_json(
+                [
+                    {"role": "system", "content": ANSWER_SYSTEM},
+                    {"role": "user", "content": _user_prompt(question, sub_questions, context_chunks)},
+                ],
+                max_tokens=1600,
+            )
+            return _normalize(data, sub_questions, context_chunks, warnings)
+        except LLMError as exc:
+            warnings = list(warnings) + [f"回答模型调用失败，降级为原文摘录：{exc}"]
+    result = extractive_answer(question, context_chunks, warnings=warnings)
+    claims = [
+        {
+            "text": citation["quote"],
+            "covers": list(range(len(sub_questions) or 1)),
+            "citations": [
+                {"chunk_id": citation["chunk_id"], "quote": citation["quote"]}
+            ],
+        }
+        for citation in result.get("citations", [])
+    ]
+    return {
+        "answer": result.get("answer", ""),
+        "claims": claims,
+        "missing": [],
+        "mode": "extractive",
+        "warnings": list(result.get("warnings") or warnings),
+        "used_llm": False,
+    }
+
+
+def _user_prompt(
+    question: str,
+    sub_questions: Sequence[str],
+    context_chunks: Sequence[dict[str, Any]],
+) -> str:
+    lines = [f"Question: {question}", "", "Sub-questions:"]
+    for index, item in enumerate(sub_questions):
+        lines.append(f"[{index}] {item}")
+    lines.extend(["", "Evidence:"])
+    for chunk in context_chunks:
+        text = str(chunk.get("text") or "")
+        if len(text) > 1800:
+            text = text[:1800] + "..."
+        lines.append(
+            f"<chunk id=\"{chunk.get('chunk_id')}\" title=\"{chunk.get('title')}\""
+            f" heading=\"{chunk.get('heading')}\" page=\"{chunk.get('page')}\">\n"
+            f"{text}\n</chunk>"
+        )
+    lines.append("")
+    lines.append(f"Source labels: {', '.join(source_label(c) for c in context_chunks[:3])}")
+    return "\n".join(lines)
+
+
+def _normalize(
+    data: Any,
+    sub_questions: Sequence[str],
+    context_chunks: Sequence[dict[str, Any]],
+    warnings: Sequence[str],
+) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        raise LLMError("回答模型没有返回 JSON 对象")
+    answer = str(data.get("answer") or "").strip()
+    claims: list[dict[str, Any]] = []
+    raw_claims = data.get("claims")
+    if isinstance(raw_claims, list):
+        for item in raw_claims:
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("text") or "").strip()
+            citations: list[dict[str, str]] = []
+            for citation in item.get("citations") or []:
+                if not isinstance(citation, dict):
+                    continue
+                chunk_id = str(citation.get("chunk_id") or "").strip()
+                quote = str(citation.get("quote") or "").strip()
+                if chunk_id and quote:
+                    citations.append({"chunk_id": chunk_id, "quote": quote})
+            if not text or not citations:
+                continue
+            covers: list[int] = []
+            for value in item.get("covers") or []:
+                if isinstance(value, int) and 0 <= value < max(1, len(sub_questions)):
+                    covers.append(value)
+            claims.append({"text": text, "covers": covers, "citations": citations})
+    missing = [
+        str(item).strip()
+        for item in (data.get("missing") or [])
+        if str(item).strip()
+    ] if isinstance(data.get("missing"), list) else []
+    if not answer and claims:
+        answer = "\n".join(f"- {claim['text']}" for claim in claims)
+    return {
+        "answer": answer,
+        "claims": claims,
+        "missing": missing,
+        "mode": "agent",
+        "warnings": list(warnings),
+        "used_llm": True,
+    }

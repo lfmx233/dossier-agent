@@ -1,0 +1,206 @@
+import json
+
+from dossier_agent.agent import planner, verifier
+from dossier_agent.agent.runner import AgentRunner
+from dossier_agent.agent.state import get_run
+from dossier_agent.index import store
+from dossier_agent.llm.client import LLMResponse
+
+CHUNK_TEXT = (
+    "LangGraph stores checkpoints in SQLite and resumes a run from the latest checkpoint. "
+    "Temporal replays event history instead."
+)
+
+
+def _db(tmp_path, text=CHUNK_TEXT):
+    path = tmp_path / "agent.sqlite"
+    conn = store.connect(path)
+    store.build_index(
+        [
+            {
+                "chunk_id": "c-000",
+                "doc_id": "d1",
+                "source_id": "langgraph",
+                "path": "checkpointers.mdx",
+                "title": "Checkpointers",
+                "page": None,
+                "heading": "Persistence",
+                "text": text,
+                "chars": len(text),
+                "tokens_est": len(text) // 4,
+                "ordinal": 0,
+            }
+        ],
+        conn,
+    )
+    conn.close()
+    return path
+
+
+class FakeAgentLLM:
+    available = True
+
+    class Config:
+        model = "fake-model"
+
+    config = Config()
+
+    def __init__(self, *, clarify_on_first=False):
+        self.calls = 0
+        self.clarify_on_first = clarify_on_first
+
+    def chat(self, messages, *, temperature=0.0, max_tokens=1024, json_mode=False):
+        self.calls += 1
+        system = messages[0]["content"]
+        user = messages[1]["content"] if len(messages) > 1 else ""
+        if system == planner.PLANNER_SYSTEM:
+            if self.clarify_on_first and "Already clarified: False" in user:
+                payload = {
+                    "sub_questions": ["LangGraph 的检查点存在哪里？"],
+                    "search_queries": [],
+                    "clarification_needed": True,
+                    "clarification_question": "你问的是 LangGraph 还是 Temporal？",
+                }
+            else:
+                payload = {
+                    "sub_questions": ["LangGraph 如何保存和恢复状态？"],
+                    "search_queries": ["LangGraph checkpoint persistence"],
+                    "clarification_needed": False,
+                    "clarification_question": "",
+                }
+        elif system == verifier.VERIFY_SYSTEM:
+            payload = {
+                "verdicts": [
+                    {"id": index, "verdict": "yes", "reason": "引用直接支持结论"}
+                    for index in range(10)
+                ]
+            }
+        else:
+            payload = {
+                "answer": "LangGraph 把检查点写入 SQLite，并从最近的检查点恢复运行。",
+                "claims": [
+                    {
+                        "text": "LangGraph 用 SQLite 保存检查点并从中恢复。",
+                        "covers": [0],
+                        "citations": [{"chunk_id": "c-000", "quote": CHUNK_TEXT}],
+                    }
+                ],
+                "missing": [],
+            }
+        return LLMResponse(
+            text=json.dumps(payload, ensure_ascii=False),
+            model="fake-model",
+            prompt_tokens=100,
+            completion_tokens=20,
+            latency_ms=3,
+        )
+
+
+class NoKeyLLM:
+    available = False
+
+
+def test_agent_returns_supported_claim(tmp_path):
+    fake = FakeAgentLLM()
+    result = AgentRunner(
+        db_path=_db(tmp_path),
+        client=fake,
+        search_query="LangGraph checkpoint persistence",
+        use_rerank=False,
+    ).start("LangGraph 如何保存和恢复状态？")
+    assert result["mode"] == "agent"
+    assert result["claims"][0]["status"] == "supported"
+    assert result["citations"][0]["status"] == "supported"
+    assert len(result["citations"]) == 1
+    assert result["budget"]["calls"] == 2
+    assert result["cost"]["calls"] == 2
+    assert fake.calls == 2
+
+
+def test_agent_refuses_when_no_candidate(tmp_path):
+    result = AgentRunner(
+        db_path=_db(tmp_path),
+        client=FakeAgentLLM(),
+        search_query="zzzznotfound",
+        use_rerank=False,
+    ).start("完全不相关的问题")
+    assert result["mode"] == "refused"
+    assert result["budget"]["calls"] == 0
+    assert result["citations"] == []
+
+
+def test_agent_refuses_without_key_on_low_coverage(tmp_path):
+    text = "The default value is documented here."
+    result = AgentRunner(
+        db_path=_db(tmp_path, text),
+        client=NoKeyLLM(),
+        search_query="Kubernetes Helm chart replica default value",
+        use_rerank=False,
+    ).start("Kubernetes Helm chart 的 replica 默认值是多少？")
+    assert result["mode"] == "refused"
+    assert "覆盖率" in result["refusal_reason"]
+    assert result["budget"]["calls"] == 0
+    assert result["near_miss"]
+    assert "已检查 1 篇文档" in result["answer"]
+
+
+def test_high_coverage_is_not_refused(tmp_path):
+    text = "LangGraph checkpoint persistence covers graph state across runs."
+    result = AgentRunner(
+        db_path=_db(tmp_path, text),
+        client=NoKeyLLM(),
+        search_query="LangGraph checkpoint persistence",
+        use_rerank=False,
+    ).start("LangGraph 如何保存和恢复状态？")
+    assert result["mode"] != "refused"
+    assert "覆盖率" not in result.get("refusal_reason", "")
+
+
+def test_clarification_then_resume(tmp_path):
+    fake = FakeAgentLLM(clarify_on_first=True)
+    runner = AgentRunner(
+        db_path=_db(tmp_path),
+        client=fake,
+        search_query=None,
+        use_rerank=False,
+    )
+    first = runner.start("状态怎么保存？")
+    assert first["mode"] == "clarify"
+    assert "LangGraph" in first["answer"]
+    run_id = first["run_id"]
+    conn = store.connect(runner.db_path)
+    assert get_run(conn, run_id)["status"] == "awaiting_input"
+    conn.close()
+
+    second = runner.resume(run_id, answer="LangGraph")
+    assert second["mode"] == "agent"
+    assert second["claims"][0]["status"] == "supported"
+
+
+def test_budget_stop_returns_partial_evidence(tmp_path):
+    result = AgentRunner(
+        db_path=_db(tmp_path),
+        client=FakeAgentLLM(),
+        search_query="LangGraph checkpoint persistence",
+        use_rerank=False,
+        max_calls=0,
+    ).start("LangGraph 如何保存和恢复状态？")
+    assert result["mode"] == "budget_stop"
+    assert result["budget_exhausted"] is True
+    assert result["citations"]
+
+
+def test_resume_finished_run_is_idempotent(tmp_path):
+    fake = FakeAgentLLM()
+    runner = AgentRunner(
+        db_path=_db(tmp_path),
+        client=fake,
+        search_query="LangGraph checkpoint persistence",
+        use_rerank=False,
+    )
+    first = runner.start("LangGraph 如何保存和恢复状态？")
+    calls = first["budget"]["calls"]
+    again = runner.resume(first["run_id"])
+    assert again["answer"] == first["answer"]
+    assert again["budget"]["calls"] == calls
+    assert fake.calls == calls

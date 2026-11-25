@@ -4,7 +4,7 @@
 
 Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档共 227 篇，加一篇 92 页论文，采集 228 个文件，解析后合计约 268 万字符。你用中文提问，它拆解问题、检索、逐条核对证据，给出带页码和章节的引用。进程被杀掉可以续跑，预算花完会停。
 
-> 状态：W1 完成。语料、30 题、BM25 baseline，以及检索、重排、引用核验链路已进仓库，记录见 [docs/W0.md](docs/W0.md) 与 [docs/W1.md](docs/W1.md)。W2 做 Agent 主循环、核验第三步与断点恢复。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
+> 状态：W2 完成。语料、30 题、BM25 baseline、检索与引用链路、Agent 状态机、预算、拒答和断点续跑已进仓库，记录见 [docs/W0.md](docs/W0.md)、[docs/W1.md](docs/W1.md) 与 [docs/W2.md](docs/W2.md)。W3 做记忆、API、前端与 30 题全量评测。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
 
 ## 它要解决的三个问题
 
@@ -21,7 +21,7 @@ Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档
 | 规划 | 中文问题拆成 2–4 个子问题，生成英文检索词 | sub_questions、search_queries |
 | 检索 | 正文 BM25 召回，标题命中加分，RRF 融合，LLM 重排，邻居扩展 | 候选 chunk、分数、通道 |
 | 阅读 | 抽取与子问题相关的段落 | 证据池 |
-| 核验 | 每条 claim 绑定原文 span，程序核对 + 模型判断（W1 已做程序两步，模型判断在 W2） | claim、quote、verdict |
+| 核验 | 每条 claim 绑定原文 span，程序核对 + 模型判断；无 key 时只做程序两步 | claim、quote、verdict |
 | 回答 | 组织答案；证据不足则拒答或列出缺口 | answer、citations |
 | 记账 | 记录 token、费用、耗时、缓存命中 | llm_calls、cost |
 
@@ -41,7 +41,7 @@ Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档
 
 ## 快速开始
 
-W1 已经能跑通「中文问题 → 检索 → 重排 → 摘句引用」。没有 `DEEPSEEK_API_KEY` 时重排自动降级为 RRF 顺序，链路仍然可跑。
+W2 已经能跑通「中文问题 → 规划 → 检索 → 核验 → 回答/拒答」，以及 kill 后 resume。没有 `DEEPSEEK_API_KEY` 时，规划走确定性路径，重排降级为 RRF 顺序，核验只做字面检查，链路仍然可跑。
 
 ```powershell
 python -m venv .venv
@@ -55,11 +55,16 @@ dossier corpus build
 dossier index build
 dossier ask "LangGraph 的 durability 三种模式和 Temporal 的恢复机制有什么区别" `
   --en-query "langgraph durability modes temporal event history replay"
+dossier run "LangGraph 如何保存和恢复状态？" `
+  --en-query "LangGraph checkpoint persistence" --no-rerank
+dossier runs
+dossier show RUN_ID
+dossier resume RUN_ID
 dossier cite check --chunk-id graph-api-5cf6d2-045 `
   --quote "Starting in version 1.1.4, the default is 10,007 super-steps."
 ```
 
-W1 的英文检索词要手动给：规划步骤在 W2。不给 `--en-query` 时，程序只会从问题里挑英文词；问题里没有英文词会直接报错，有 `LangGraph` 这类专有名词则只按这个词检索，结果通常不够用。
+没有 key 时，`run` 的英文检索词要手动给。给了 `--en-query`，规划步骤完全不调模型；不给会报错，提示配 key 或补英文检索词。有 key 时 planner 会拆子问题、生成检索词，并判断是否需要澄清。
 
 ## 架构
 
@@ -131,7 +136,8 @@ dossier-agent/
 ├─ docs/
 │  ├─ PLAN.md                # 完整方案
 │  ├─ W0.md                  # 语料与 baseline 记录
-│  └─ W1.md                  # 检索与引用验收记录
+│  ├─ W1.md                  # 检索与引用验收记录
+│  └─ W2.md                  # 状态机、预算与断点续跑记录
 ├─ eval/
 │  ├─ questions.jsonl        # 30 题，W0 产出
 │  ├─ corpus_stats.json      # 语料统计
@@ -144,8 +150,9 @@ dossier-agent/
 │  ├─ corpus/                # 采集、解析、分块
 │  ├─ index/                 # SQLite schema、FTS5、RRF、邻居扩展
 │  ├─ retrieval/             # LLM 重排
+│  ├─ agent/                 # 状态机、预算、核验、拒答
 │  ├─ llm/                   # DeepSeek 客户端
-│  └─ eval/                  # BM25 baseline
+│  └─ eval/                  # BM25 baseline、B0/B1
 ├─ tests/
 └─ data/                     # 运行时数据，不进 Git
 ```
@@ -156,7 +163,7 @@ dossier-agent/
 | --- | --- | --- | --- |
 | W0 | 2 天 | 脚手架、语料采集、解析分块、30 题初稿、BM25 baseline | ✅ 2026-11-25，见 [docs/W0.md](docs/W0.md) |
 | W1 | 5 天 | 索引、检索、重排、引用绑定、CLI | ✅ 2026-11-25，见 [docs/W1.md](docs/W1.md) |
-| W2 | 5 天 | Agent 主循环、核验、拒答、预算、断点 | kill 后能续跑；无答案题会拒答 |
+| W2 | 5 天 | Agent 主循环、核验、拒答、预算、断点 | ✅ 2026-11-25，见 [docs/W2.md](docs/W2.md)；真机语义核验待 key |
 | W3 | 5 天 | 记忆、API、前端、评测与消融 | 30 题一键跑；报告出数 |
 | W4 | 3 天 | 打磨、录屏、文档、便携验证 | 换机器能装；3 分钟 demo |
 

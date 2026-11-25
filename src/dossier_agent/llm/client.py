@@ -52,6 +52,7 @@ class LLMResponse:
     completion_tokens: int = 0
     latency_ms: int = 0
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
+    cached: bool = False
 
     @property
     def total_tokens(self) -> int:

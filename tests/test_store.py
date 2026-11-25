@@ -96,6 +96,26 @@ def test_migrate_sets_schema_version(tmp_path):
         conn.close()
 
 
+def test_migrate_adds_agent_tables(tmp_path):
+    path = tmp_path / "v1.sqlite"
+    old = sqlite3.connect(path)
+    old.executescript(store.SCHEMA_V1)
+    old.close()
+    conn = store.connect(path)
+    try:
+        tables = {
+            row["name"]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        assert {"runs", "steps", "llm_calls"} <= tables
+        indexes = {
+            row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")
+        }
+        assert "idx_llm_request" in indexes
+    finally:
+        conn.close()
+
+
 def test_migrate_refuses_future_schema(tmp_path):
     path = tmp_path / "future.sqlite"
     conn = sqlite3.connect(path)

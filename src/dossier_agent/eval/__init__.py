@@ -1,1 +1,1 @@
-"""Offline evaluation: questions, gold evidence, retrieval baselines."""
+"""Offline evaluation helpers."""

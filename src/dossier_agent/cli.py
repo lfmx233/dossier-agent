@@ -1,8 +1,8 @@
 """Command line entry point.
 
-W1 surface: fetch and index the pinned corpus, ask one question through
-the retrieve/rerank/cite path, and check a citation. The agent loop and
-HTTP API arrive in later milestones.
+W2 surface: build the pinned corpus and index, run or resume the agent
+state machine, inspect a run, and score the B0/B1 baselines. The HTTP API
+and memory layer arrive in W3.
 """
 
 from __future__ import annotations
@@ -157,6 +157,132 @@ def cmd_cite_check(args: argparse.Namespace) -> int:
     return 0 if check.ok else 1
 
 
+def cmd_run(args: argparse.Namespace) -> int:
+    from .agent.planner import PlannerError
+    from .agent.runner import AgentRunner
+    from .llm.client import LLMError
+
+    try:
+        result = AgentRunner(
+            search_query=args.en_query,
+            use_rerank=not args.no_rerank,
+            budget_usd=args.budget_usd,
+            max_calls=args.max_calls,
+        ).start(args.question)
+    except (FileNotFoundError, ValueError, PlannerError, LLMError, KeyError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    return _print_run(result, as_json=args.json)
+
+
+def cmd_resume(args: argparse.Namespace) -> int:
+    from .agent.planner import PlannerError
+    from .agent.runner import AgentRunner
+    from .llm.client import LLMError
+
+    try:
+        result = AgentRunner(
+            search_query=args.en_query,
+            use_rerank=not args.no_rerank,
+        ).resume(args.run_id, answer=args.answer)
+    except (FileNotFoundError, ValueError, PlannerError, LLMError, KeyError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    return _print_run(result, as_json=args.json)
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    from .agent.runner import show_run
+
+    try:
+        payload = show_run(args.run_id)
+    except FileNotFoundError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if payload is None:
+        print(f"run not found: {args.run_id}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+    print(f"run      {payload['id']}")
+    print(f"status   {payload['status']}")
+    print(f"question {payload['question']}")
+    print(f"spent    $" + f"{payload['spent_usd']:.6f}")
+    answer = payload.get("answer") or {}
+    if answer:
+        print("\n" + str(answer.get("answer") or ""))
+        print(f"\nmode={answer.get('mode')} citations={len(answer.get('citations') or [])}")
+    print("\nsteps")
+    for step in payload.get("steps") or []:
+        print(f"  {step['name']:<16}{step['status']:<10}{step['duration_ms']:>6} ms")
+    print("\nllm calls")
+    for call in payload.get("llm_calls") or []:
+        print(
+            f"  {call['model']:<16}{call['prompt_tokens']:>7} in"
+            f"{call['completion_tokens']:>7} out  $" + f"{call['cost_usd']:.6f}"
+            + f"  {call['latency_ms']:>6} ms"
+        )
+    return 0
+
+
+def cmd_runs(args: argparse.Namespace) -> int:
+    from .agent.state import list_runs
+    from .index.store import connect
+
+    conn = connect()
+    try:
+        rows = list_runs(conn, limit=args.limit)
+    finally:
+        conn.close()
+    for row in rows:
+        print(
+            f"{row['id']}  {row['status']:<16} $" + f"{row['spent_usd']:.6f}"
+            + f"  {row['question'][:60]}"
+        )
+    return 0
+
+
+def _print_run(result: dict, *, as_json: bool) -> int:
+    if as_json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    print(result.get("answer") or "")
+    for warning in result.get("warnings") or []:
+        print(f"\n[warning] {warning}")
+    cost = result.get("cost") or {}
+    print(
+        f"\n[run {result.get('run_id')} | mode {result.get('mode')}"
+        f" | calls {cost.get('calls', 0)} | $" + f"{float(cost.get('cost_usd') or 0):.6f}"
+        + f" | citations {len(result.get('citations') or [])}]"
+    )
+    return 0
+
+
+def cmd_eval_answer(args: argparse.Namespace) -> int:
+    from .eval.answer_baseline import run_set
+
+    try:
+        rows = run_set(
+            args.config,
+            limit=args.limit,
+            question_id=args.question_id,
+        )
+    except Exception as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        return 0
+    for row in rows:
+        print(
+            f"{row['question_id']}  {row['config']}  claims={len(row['claims'])}"
+            f"  citations={len(row['citations'])}  $" + f"{row['cost']['cost_usd']:.6f}"
+        )
+        print(f"  {row['answer'][:160]}")
+    return 0
+
+
 def cmd_eval_baseline(args: argparse.Namespace) -> int:
     from .eval.baseline import print_report, run
 
@@ -218,6 +344,39 @@ def build_parser() -> argparse.ArgumentParser:
     baseline = ev_sub.add_parser("baseline", help="BM25 retrieval baseline")
     baseline.add_argument("--k", type=int, default=8)
     baseline.set_defaults(func=cmd_eval_baseline)
+
+    answer = ev_sub.add_parser("answer", help="B0/B1 answer baselines")
+    answer.add_argument("--config", choices=["b0", "b1"], required=True)
+    answer.add_argument("--limit", type=int, default=None)
+    answer.add_argument("--question-id", dest="question_id", default=None)
+    answer.add_argument("--json", action="store_true")
+    answer.set_defaults(func=cmd_eval_answer)
+
+    run_parser = sub.add_parser("run", help="run the agent on one question")
+    run_parser.add_argument("question")
+    run_parser.add_argument("--en-query", dest="en_query", help="manual English search query")
+    run_parser.add_argument("--no-rerank", action="store_true")
+    run_parser.add_argument("--budget-usd", dest="budget_usd", type=float, default=None)
+    run_parser.add_argument("--max-calls", dest="max_calls", type=int, default=14)
+    run_parser.add_argument("--json", action="store_true")
+    run_parser.set_defaults(func=cmd_run)
+
+    resume_parser = sub.add_parser("resume", help="resume a run after a crash")
+    resume_parser.add_argument("run_id")
+    resume_parser.add_argument("--answer", help="answer to a clarification question")
+    resume_parser.add_argument("--en-query", dest="en_query", default=None)
+    resume_parser.add_argument("--no-rerank", action="store_true")
+    resume_parser.add_argument("--json", action="store_true")
+    resume_parser.set_defaults(func=cmd_resume)
+
+    show_parser = sub.add_parser("show", help="inspect one run and its steps")
+    show_parser.add_argument("run_id")
+    show_parser.add_argument("--json", action="store_true")
+    show_parser.set_defaults(func=cmd_show)
+
+    runs_parser = sub.add_parser("runs", help="list recent runs")
+    runs_parser.add_argument("--limit", type=int, default=20)
+    runs_parser.set_defaults(func=cmd_runs)
 
     return parser
 

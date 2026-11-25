@@ -1,0 +1,191 @@
+"""Three-step claim verification.
+
+1. The cited chunk must be in the evidence pool.
+2. The quote must be a normalised substring of that chunk.
+3. The model must say the quote supports the claim (yes / partial / no).
+
+Without an API key the third step is skipped; claims stay "weak" and the
+answer is explicitly labelled as literal-only. The no-answer path is then
+guarded by the lexical pre-check in retriever.assess_answerability.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Sequence
+
+from ..citations import check_claim
+from ..llm.client import LLMError
+
+VERIFY_SYSTEM = """You are a strict citation verifier.
+For each item, decide whether the quote supports the claim.
+Return one JSON object: {"verdicts": [{"id": 0, "verdict": "yes|partial|no", "reason": "one short Chinese sentence"}]}.
+- yes: the quote alone entails the claim.
+- partial: the quote is related but does not establish the whole claim.
+- no: the quote does not support the claim, or states something different.
+Do not use outside knowledge. Judge only the supplied quote."""
+
+
+def verify(
+    claims: Sequence[dict[str, Any]],
+    evidence: dict[str, dict[str, Any]],
+    sub_questions: Sequence[str],
+    *,
+    llm: Any = None,
+) -> dict[str, Any]:
+    checked = []
+    literal_ok: list[bool] = []
+    normalized: list[dict[str, Any]] = []
+    for claim in claims:
+        result = check_claim(claim, evidence)
+        literal_ok.append(result.status == "supported")
+        checked.append(result)
+        covers = [
+            int(value)
+            for value in (claim.get("covers") or [])
+            if isinstance(value, int) and 0 <= value < max(1, len(sub_questions))
+        ]
+        normalized.append(
+            {
+                "text": claim.get("text") or "",
+                "covers": covers,
+                "citations": claim.get("citations") or [],
+            }
+        )
+    if normalized and all(not item["covers"] for item in normalized):
+        all_indexes = list(range(len(sub_questions) or 1))
+        for item in normalized:
+            item["covers"] = all_indexes
+
+    semantic: dict[int, dict[str, str]] = {}
+    semantic_checked = False
+    warnings: list[str] = []
+    eligible = [index for index, ok in enumerate(literal_ok) if ok]
+    if eligible and llm is not None and getattr(llm, "available", False):
+        try:
+            data, _ = llm.chat_json(
+                [
+                    {"role": "system", "content": VERIFY_SYSTEM},
+                    {"role": "user", "content": _user_prompt(normalized, eligible)},
+                ],
+                max_tokens=900,
+            )
+            semantic = _parse_verdicts(data)
+            semantic_checked = bool(semantic)
+            if not semantic:
+                warnings.append("语义核验未返回可解析的判断，结论降级为仅字面核验")
+        except LLMError as exc:
+            warnings.append(f"语义核验调用失败，结论降级为仅字面核验：{exc}")
+    elif eligible:
+        warnings.append("未配置 DEEPSEEK_API_KEY，结论只做了字面核验，未判断语义蕴含")
+
+    output_claims: list[dict[str, Any]] = []
+    supported = 0
+    weak = 0
+    unsupported = 0
+    for index, claim in enumerate(normalized):
+        base = checked[index]
+        citations = [
+            {
+                "chunk_id": item.chunk_id,
+                "quote": item.quote,
+                "status": item.status,
+                "reason": item.reason,
+            }
+            for item in base.citations
+        ]
+        if not literal_ok[index]:
+            status = "unsupported"
+            reason = base.reason or "引用未通过字面核验"
+        elif not semantic_checked:
+            status = "weak"
+            reason = "仅通过字面核验，未做语义判断"
+        else:
+            verdict = semantic.get(index, {})
+            label = verdict.get("verdict", "no")
+            reason = verdict.get("reason", "模型未返回该条判断")
+            if label == "yes":
+                status = "supported"
+            elif label == "partial":
+                status = "weak"
+            else:
+                status = "unsupported"
+        if status == "supported":
+            supported += 1
+        elif status == "weak":
+            weak += 1
+        else:
+            unsupported += 1
+        output_claims.append(
+            {
+                "text": claim["text"],
+                "covers": claim["covers"],
+                "citations": citations,
+                "status": status,
+                "reason": reason,
+            }
+        )
+
+    total = len(output_claims) or 1
+    total_sub = len(sub_questions) or 1
+    covered: set[int] = set()
+    for claim in output_claims:
+        if claim["status"] == "supported" or (not semantic_checked and claim["status"] == "weak"):
+            covered.update(claim["covers"])
+    coverage = len(covered) / total_sub
+    supported_ratio = supported / total
+    if semantic_checked:
+        passed = supported > 0 and supported_ratio >= 0.7 and coverage >= 0.6
+    else:
+        passed = (supported + weak) > 0 and coverage >= 0.4
+    missing = [
+        sub_questions[index]
+        for index in range(total_sub)
+        if index not in covered
+    ]
+    return {
+        "claims": output_claims,
+        "supported": supported,
+        "weak": weak,
+        "unsupported": unsupported,
+        "supported_ratio": round(supported_ratio, 3),
+        "coverage": round(coverage, 3),
+        "passed": passed,
+        "semantic_checked": semantic_checked,
+        "missing": missing,
+        "warnings": warnings,
+    }
+
+
+def _user_prompt(claims: Sequence[dict[str, Any]], eligible: Sequence[int]) -> str:
+    lines = []
+    for index in eligible:
+        claim = claims[index]
+        quote = ""
+        if claim["citations"]:
+            quote = str(claim["citations"][0].get("quote") or "")
+        lines.append(
+            f"[{index}] claim: {claim['text']}\nquote: {quote}\n"
+        )
+    return "\n".join(lines)
+
+
+def _parse_verdicts(data: Any) -> dict[int, dict[str, str]]:
+    items = data.get("verdicts") if isinstance(data, dict) else data
+    result: dict[int, dict[str, str]] = {}
+    if not isinstance(items, list):
+        return result
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        try:
+            index = int(item.get("id"))
+        except (TypeError, ValueError):
+            continue
+        label = str(item.get("verdict") or "").lower()
+        if label not in {"yes", "partial", "no"}:
+            label = "no"
+        result[index] = {
+            "verdict": label,
+            "reason": str(item.get("reason") or "").strip(),
+        }
+    return result
