@@ -163,7 +163,7 @@ def render_markdown(
     lines += _delta_table(configs)
     lines += ["", "## 分类", ""]
     lines += _type_table(configs)
-    lines += ["", f"## 失败案例（最多 {max_failures} 条）", ""]
+    lines += ["", f"## 失败案例（优先 B2，最多 {max_failures} 条）", ""]
     lines += _failures(rows, max_failures)
     lines += ["", "## 成本", ""]
     lines += _cost_table(configs)
@@ -221,6 +221,9 @@ def _delta_table(configs: dict[str, Any]) -> list[str]:
             continue
         score_delta = _diff(item.get("score_pct"), base.get("score_pct"))
         cite_delta = _diff(item["citations"]["rate"], base["citations"]["rate"])
+        # rates are fractions; the table reports percentage points.
+        if cite_delta is not None:
+            cite_delta *= 100
         cost_delta = _diff(item["cost"]["per_question_usd"], base["cost"]["per_question_usd"])
         lines.append(
             f"| {name.upper()} - B2 | {_fmt_pp(score_delta)} | {_fmt_pp(cite_delta)} | {_fmt_usd(cost_delta)} |"
@@ -247,7 +250,14 @@ def _failures(rows: Sequence[dict[str, Any]], limit: int) -> list[str]:
         for row in rows
         if row.get("error") or row.get("judge_error") or (isinstance(row.get("score"), int) and row["score"] < 2)
     ]
-    bad.sort(key=lambda row: (row.get("score") if isinstance(row.get("score"), int) else -1, row.get("config") or ""))
+    priority = {"b2": 0, "a1": 1, "a2": 2, "a3": 3, "b1": 4, "b0": 5}
+    bad.sort(
+        key=lambda row: (
+            priority.get(str(row.get("config") or ""), 9),
+            row.get("score") if isinstance(row.get("score"), int) else -1,
+            str(row.get("question_id") or ""),
+        )
+    )
     if not bad:
         return ["没有低于 2 分的样本。"]
     lines = []

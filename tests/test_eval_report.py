@@ -35,6 +35,7 @@ def _row(config, qid, score, *, refused=False, clarified=False, cite="supported"
 
 def test_aggregate_reports_rates_and_deltas():
     rows = [
+        _row("b0", "q1", 0),
         _row("b1", "q1", 1, cost=0.02, latency=200),
         _row("b1", "q2", 2, refused=True, cost=0.01),
         _row("b2", "q1", 2, cost=0.01),
@@ -58,5 +59,7 @@ def test_aggregate_reports_rates_and_deltas():
     assert "75.0%" in markdown
     assert "100.0%（1/1）" in markdown
     assert "B1 - B2" in markdown
-    assert "q3" in markdown
+    assert "+33.3 pp" in markdown
+    assert "+0.3 pp" not in markdown
+    assert markdown.index("q3 / b2") < markdown.index("q1 / b0")
     assert "abc" in markdown
