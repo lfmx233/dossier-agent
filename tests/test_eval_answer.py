@@ -81,6 +81,7 @@ def test_b1_retrieves_and_marks_bad_quote(tmp_path):
     )
     assert result["context_chunk_ids"] == ["c-000"]
     assert "chunk id=\"c-000\"" in fake.messages[1]["content"]
+    assert TEXT in fake.messages[1]["content"]
     assert result["claims"][0]["citations"][0]["status"] == "unsupported"
 
 

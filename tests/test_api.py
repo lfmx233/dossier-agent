@@ -95,7 +95,8 @@ def _start(client, **overrides):
     return response.json()["run_id"]
 
 
-def test_health_and_frontend(tmp_path):
+def test_health_and_frontend(tmp_path, monkeypatch):
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     client, _ = _make_app(tmp_path)
     health = client.get("/health").json()
     assert health["status"] == "ok"

@@ -54,7 +54,9 @@ def run(
         if config == "b1":
             query = question.get("en_query") or question["question"]
             rows = store.search(conn, query, "chunks_fts", k=top_k)
-            evidence = {row["chunk_id"]: row for row in rows}
+            ids = [row["chunk_id"] for row in rows]
+            hydrated = store.get_chunks(conn, ids)
+            evidence = {chunk_id: hydrated[chunk_id] for chunk_id in ids if chunk_id in hydrated}
         if config == "b0":
             messages = [
                 {"role": "system", "content": B0_SYSTEM},
