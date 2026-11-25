@@ -9,7 +9,7 @@ twice.
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 from ..llm.client import LLMError, LLMResponse, extract_json
 from .state import RunContext, canonical, cost_usd
@@ -34,10 +34,18 @@ def request_hash(
 
 
 class BudgetedLLM:
-    def __init__(self, ctx: RunContext, client: Any, *, model: str | None = None) -> None:
+    def __init__(
+        self,
+        ctx: RunContext,
+        client: Any,
+        *,
+        model: str | None = None,
+        on_call: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
         self.ctx = ctx
         self.client = client
         self.model = model or getattr(getattr(client, "config", None), "model", None) or "unknown"
+        self.on_call = on_call
 
     @property
     def available(self) -> bool:
@@ -96,6 +104,22 @@ class BudgetedLLM:
             cost_usd=cost,
             latency_ms=response.latency_ms,
         )
+        if self.on_call is not None:
+            try:
+                self.on_call(
+                    {
+                        "step": self.ctx.current_step,
+                        "model": response.model or self.model,
+                        "tokens_in": response.prompt_tokens,
+                        "tokens_out": response.completion_tokens,
+                        "cost_usd": cost,
+                        "latency_ms": response.latency_ms,
+                        "cached": False,
+                    }
+                )
+            except Exception:
+                # Observability must never break the agent loop.
+                pass
         return response
 
     def chat_json(

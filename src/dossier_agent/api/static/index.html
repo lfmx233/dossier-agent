@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dossier Agent · 卷宗</title>
+<style>
+:root {
+  --bg: #11100e;
+  --panel: #191714;
+  --panel-2: #211e1a;
+  --line: #353029;
+  --text: #e9e1d3;
+  --muted: #9c9284;
+  --accent: #d5a85c;
+  --ok: #7fb685;
+  --warn: #d9a441;
+  --bad: #c96b5b;
+  --mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.55 "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+header {
+  display: flex; align-items: baseline; gap: 16px; padding: 18px 22px;
+  border-bottom: 1px solid var(--line); background: linear-gradient(180deg, #1c1915, #14120f);
+}
+header h1 { margin: 0; font-size: 19px; letter-spacing: .08em; font-weight: 600; }
+header .latin { color: var(--accent); font-family: var(--mono); font-size: 12px; letter-spacing: .14em; }
+header .spacer { flex: 1; }
+.badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); display: inline-block; }
+.dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+.layout { display: grid; grid-template-columns: 300px minmax(420px, 1fr) 340px; gap: 1px; background: var(--line); min-height: calc(100vh - 62px); }
+.layout > * { background: var(--bg); padding: 18px; overflow: auto; }
+h2 { font-size: 12px; letter-spacing: .16em; color: var(--muted); text-transform: uppercase; margin: 0 0 12px; font-family: var(--mono); }
+h3 { font-size: 14px; margin: 18px 0 8px; color: var(--accent); font-weight: 600; }
+label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+input, textarea, select {
+  width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--line);
+  border-radius: 6px; padding: 8px 9px; font: inherit; outline: none;
+}
+input:focus, textarea:focus, select:focus { border-color: #6b5a3f; }
+textarea { resize: vertical; min-height: 78px; }
+button {
+  background: var(--accent); color: #1a150d; border: 0; border-radius: 6px;
+  padding: 8px 12px; font-weight: 600; cursor: pointer; font: inherit;
+}
+button:hover { filter: brightness(1.08); }
+button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 400; }
+button.danger { background: transparent; color: var(--bad); border: 1px solid #5a2f29; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row > * { flex: 1; } .row > .shrink { flex: 0 0 auto; }
+.hint { color: var(--muted); font-size: 12px; margin-top: 8px; }
+.mono { font-family: var(--mono); font-size: 12px; }
+.run-list { list-style: none; margin: 0; padding: 0; }
+.run-list li { border: 1px solid var(--line); border-radius: 6px; padding: 9px 10px; margin-bottom: 8px; cursor: pointer; background: var(--panel); }
+.run-list li:hover, .run-list li.active { border-color: #6b5a3f; background: var(--panel-2); }
+.run-list .q { display: block; font-size: 13px; margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-list .meta { font-size: 11px; color: var(--muted); font-family: var(--mono); display: flex; justify-content: space-between; }
+.title-row .spacer { flex: 1; }
+.status { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.status.running { color: var(--accent); border-color: #6b5a3f; }
+.status.done { color: var(--ok); border-color: #35513a; }
+.status.failed, .status.cancelled { color: var(--bad); border-color: #5a2f29; }
+.status.awaiting_input { color: var(--warn); border-color: #5c4a25; }
+.title-row { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.title-row h2 { margin: 0; }
+.question { font-size: 16px; margin: 10px 0 14px; }
+.answer { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; padding: 14px 16px; white-space: pre-wrap; }
+.answer.clarify { border-left-color: var(--warn); }
+.answer.refused { border-left-color: var(--bad); }
+.muted { color: var(--muted); }
+.timeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 1px solid var(--line); }
+.timeline li { position: relative; padding: 0 0 11px 14px; font-size: 12px; color: var(--muted); }
+.timeline li::before { content: ""; position: absolute; left: -4px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.timeline li.hot::before { background: var(--accent); }
+.timeline .ev { color: var(--text); }
+.timeline .t { font-family: var(--mono); font-size: 11px; color: #6f665b; margin-left: 6px; }
+.citation { border: 1px solid var(--line); border-radius: 6px; margin: 7px 0; background: var(--panel); }
+.citation summary { cursor: pointer; padding: 8px 10px; font-size: 12px; display: flex; gap: 8px; align-items: baseline; }
+.citation summary .n { color: var(--accent); font-family: var(--mono); }
+.citation .body { padding: 0 12px 12px; }
+.citation blockquote { margin: 8px 0; border-left: 2px solid var(--line); padding-left: 10px; color: #c9bfa9; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; }
+.claim { border-top: 1px solid var(--line); padding: 9px 0; }
+.claim .text { margin-bottom: 4px; }
+.support { color: var(--ok); } .weak { color: var(--warn); } .unsupported { color: var(--bad); }
+.warn-box { border: 1px solid #5c4a25; background: #211b10; color: #dcc28a; border-radius: 6px; padding: 9px 11px; margin: 10px 0; font-size: 12px; white-space: pre-wrap; }
+.tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+.tabs button { flex: 1; background: transparent; color: var(--muted); border: 1px solid var(--line); font-weight: 400; padding: 6px; }
+.tabs button.active { color: var(--text); border-color: #6b5a3f; background: var(--panel); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 9px 10px; }
+.stat .k { color: var(--muted); font-size: 11px; }
+.stat .v { font-size: 17px; font-family: var(--mono); margin-top: 2px; }
+.bar { height: 6px; background: var(--panel-2); border-radius: 999px; overflow: hidden; margin-top: 8px; }
+.bar > i { display: block; height: 100%; background: var(--accent); width: 0; }
+.mem { border: 1px solid var(--line); border-radius: 6px; padding: 8px 9px; margin: 7px 0; background: var(--panel); }
+.mem .kind { font-family: var(--mono); font-size: 10px; color: var(--accent); letter-spacing: .08em; }
+.mem .text { font-size: 12px; margin: 4px 0; white-space: pre-wrap; }
+.mem .del { background: transparent; color: var(--muted); border: 1px solid var(--line); padding: 2px 7px; font-size: 11px; font-weight: 400; }
+.empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; padding: 26px 20px; text-align: center; }
+.kv { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; padding: 4px 0; border-bottom: 1px dotted var(--line); }
+.kv .v { font-family: var(--mono); color: var(--text); }
+@media (max-width: 1120px) {
+  .layout { grid-template-columns: 270px 1fr; }
+  .layout > aside:last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .layout { display: block; } .layout > * { border-bottom: 1px solid var(--line); }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Dossier Agent <span class="latin">/ 卷宗</span></h1>
+  <span class="badge"><span id="healthDot" class="dot"></span><span id="healthText">连接中</span></span>
+  <span class="spacer"></span>
+  <span class="badge mono" id="indexText"></span>
+</header>
+
+<div class="layout">
+  <aside>
+    <h2>New run / 新任务</h2>
+    <form id="runForm">
+      <label for="question">中文问题</label>
+      <textarea id="question" placeholder="例：Temporal 和 LangGraph 在崩溃恢复上的做法有什么不同？" required></textarea>
+      <label for="enQuery">英文检索词（可选）</label>
+      <input id="enQuery" placeholder="Temporal event history replay vs LangGraph checkpoint">
+      <div class="hint">没有 DEEPSEEK_API_KEY 时必填；有 key 时留空由规划器生成。</div>
+      <div class="row" style="margin-top:10px">
+        <div><label for="budget">预算 USD</label><input id="budget" type="number" min="0.001" max="10" step="0.001" value="0.03"></div>
+        <div><label for="maxCalls">最大调用</label><input id="maxCalls" type="number" min="1" max="50" value="14"></div>
+      </div>
+      <label class="row" style="margin-top:10px; color:var(--muted)"><input id="noRerank" type="checkbox" style="width:auto"> <span>跳过 LLM 重排</span></label>
+      <button id="startBtn" type="submit" style="width:100%; margin-top:12px">开始研究</button>
+    </form>
+    <h2 style="margin-top:22px">History / 最近</h2>
+    <ul id="runList" class="run-list"></ul>
+  </aside>
+
+  <main id="center">
+    <div id="emptyState" class="empty">左侧提交一个问题，或在最近任务里选一条。</div>
+    <div id="runView" style="display:none">
+      <div class="title-row">
+        <h2>Run / 运行</h2>
+        <span id="runStatus" class="status">-</span>
+        <span class="spacer"></span>
+        <span class="mono muted" id="runId"></span>
+      </div>
+      <div id="runQuestion" class="question"></div>
+      <div class="row" style="margin-bottom:12px">
+        <button id="cancelBtn" class="ghost shrink" type="button">取消</button>
+        <button id="refreshBtn" class="ghost shrink" type="button">刷新</button>
+      </div>
+      <div id="clarifyBox" style="display:none; margin-bottom:12px">
+        <label for="clarifyAnswer">需要补充说明</label>
+        <textarea id="clarifyAnswer" placeholder="回答上方的问题，用中文即可"></textarea>
+        <button id="clarifyBtn" type="button" style="margin-top:8px">继续</button>
+      </div>
+      <div id="answerBox"></div>
+      <h3>Timeline / 轨迹</h3>
+      <ul id="timeline" class="timeline"></ul>
+      <div id="citationsBox"></div>
+      <div id="claimsBox"></div>
+    </div>
+  </main>
+
+  <aside>
+    <div class="tabs">
+      <button data-tab="budget" class="active" type="button">预算</button>
+      <button data-tab="memory" type="button">记忆</button>
+      <button data-tab="costs" type="button">花费</button>
+    </div>
+
+    <div id="tab-budget">
+      <h2>Budget / 预算</h2>
+      <div class="grid2">
+        <div class="stat"><div class="k">已花费</div><div class="v" id="spent">$0</div></div>
+        <div class="stat"><div class="k">调用</div><div class="v" id="calls">0</div></div>
+      </div>
+      <div class="bar"><i id="budgetBar"></i></div>
+      <div class="hint" id="budgetHint">单次运行上限 $0.03</div>
+      <h3>费用明细</h3>
+      <div id="costRows"></div>
+      <h3>记忆召回</h3>
+      <div id="runMemory" class="muted mono">-</div>
+    </div>
+
+    <div id="tab-memory" style="display:none">
+      <h2>Memory / 记忆</h2>
+      <div class="row">
+        <select id="memKind">
+          <option value="preference">preference</option>
+          <option value="glossary">glossary</option>
+          <option value="correction">correction</option>
+          <option value="lesson">lesson</option>
+        </select>
+      </div>
+      <textarea id="memText" placeholder="例：回答先给结论，再给证据；数字必须带版本号。" style="margin-top:8px"></textarea>
+      <button id="memAdd" type="button" style="width:100%; margin-top:8px">写入记忆</button>
+      <div id="memoryList" style="margin-top:12px"></div>
+    </div>
+
+    <div id="tab-costs" style="display:none">
+      <h2>Costs / 近 7 天</h2>
+      <div id="costSummary"></div>
+      <div id="costDaily" style="margin-top:12px"></div>
+      <h3>纠正答案</h3>
+      <label for="fbClaim">claim 编号（可空）</label>
+      <input id="fbClaim" placeholder="0">
+      <label for="fbVerdict">判断</label>
+      <select id="fbVerdict"><option value="incorrect">incorrect</option><option value="partial">partial</option><option value="correct">correct</option></select>
+      <label for="fbNote">纠正内容</label>
+      <textarea id="fbNote" placeholder="例：应该说明 checkpoint 由谁写入，而不是只说会恢复。"></textarea>
+      <button id="fbSend" type="button" style="width:100%; margin-top:8px">提交反馈</button>
+    </div>
+  </aside>
+</div>
+
+<script>
+var state = { run: null, events: [], steps: [], es: null, active: false, tab: "budget" };
+var $ = function (id) { return document.getElementById(id); };
+var esc = function (value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch];
+  });
+};
+var money = function (value) { return "$" + Number(value || 0).toFixed(6); };
+
+async function api(path, options) {
+  var response = await fetch(path, options || {});
+  var text = await response.text();
+  var data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (err) { data = { detail: text }; }
+  if (!response.ok) {
+    throw new Error((data && (data.detail || data.message)) || ("HTTP " + response.status));
+  }
+  return data;
+}
+
+function setHealth(ok, text) {
+  $("healthDot").className = "dot " + (ok ? "ok" : "bad");
+  $("healthText").textContent = text;
+}
+
+async function loadHealth() {
+  try {
+    var data = await api("/health");
+    setHealth(true, "服务正常");
+    $("indexText").textContent = data.docs + " docs / " + data.chunks + " chunks";
+  } catch (err) {
+    setHealth(false, err.message);
+  }
+}
+
+function statusLabel(status) {
+  var map = { running: "运行中", done: "完成", failed: "失败", cancelled: "取消", awaiting_input: "待澄清", pending: "等待" };
+  return map[status] || status || "-";
+}
+
+function renderRuns(items) {
+  var list = $("runList");
+  if (!items || !items.length) { list.innerHTML = '<li class="muted">还没有运行记录</li>'; return; }
+  list.innerHTML = items.map(function (item) {
+    var active = state.run && state.run.id === item.id ? " active" : "";
+    return '<li data-id="' + esc(item.id) + '" class="' + active + '">' +
+      '<span class="q">' + esc(item.question) + '</span>' +
+      '<span class="meta"><span class="status ' + esc(item.status) + '">' + esc(statusLabel(item.status)) + '</span>' +
+      '<span>' + money(item.spent_usd) + '</span></span></li>';
+  }).join("");
+  Array.prototype.forEach.call(list.querySelectorAll("li[data-id]"), function (node) {
+    node.addEventListener("click", function () { selectRun(node.getAttribute("data-id")); });
+  });
+}
+
+async function loadRuns() {
+  try { renderRuns(await api("/api/runs?limit=20")); } catch (err) { console.warn(err); }
+}
+
+function renderBudget(run) {
+  var answer = (run && run.answer) || {};
+  var budget = answer.budget || (run && run.state && run.state.budget) || {};
+  var cost = answer.cost || {};
+  var limit = Number(budget.max_usd || (run && run.budget_usd) || 0.03);
+  var spent = Number(cost.cost_usd != null ? cost.cost_usd : (run && run.spent_usd) || 0);
+  $("spent").textContent = money(spent);
+  $("calls").textContent = String(cost.calls != null ? cost.calls : (budget.calls || 0));
+  $("budgetBar").style.width = Math.min(100, limit ? spent / limit * 100 : 0) + "%";
+  $("budgetHint").textContent = "单次运行上限 " + money(limit) + "；输入 " + Number(budget.input_tokens || 0).toLocaleString() + " tokens";
+  var rows = [];
+  rows.push('<div class="kv"><span>输出 tokens</span><span class="v">' + Number(budget.completion_tokens || 0).toLocaleString() + '</span></div>');
+  rows.push('<div class="kv"><span>墙钟预算</span><span class="v">' + Number(budget.max_wall_s || 0).toFixed(0) + 's</span></div>');
+  rows.push('<div class="kv"><span>调用上限</span><span class="v">' + Number(budget.max_calls || 0) + '</span></div>');
+  if (answer.budget_exhausted) {
+    rows.push('<div class="warn-box">预算耗尽：' + esc(answer.budget_reason || "达到硬上限") + '</div>');
+  }
+  $("costRows").innerHTML = rows.join("");
+  var ids = (run && run.state && run.state.memory_ids) || [];
+  $("runMemory").textContent = ids.length ? ids.join("  ") : "本次未召回记忆";
+}
+
+function eventLabel(event) {
+  var type = event.type;
+  var map = {
+    run: "开始运行", memory: "召回记忆", memory_written: "写入会话摘要",
+    retrieved: "召回候选", read: "读取正文", claims: "形成结论",
+    verification: "核验结论", answer: "生成答案", final: "运行结束",
+    error: "运行错误", cancelling: "请求取消", budget: "预算停止", llm: "模型调用", step: "步骤"
+  };
+  if (type === "retrieved") return "召回 " + event.candidates + " 条，选中 " + event.selected + " 条";
+  if (type === "read") return "读取 " + event.chunks + " 个 chunk";
+  if (type === "claims") return "形成 " + event.claims + " 条结论（" + (event.mode || "") + "）";
+  if (type === "verification") return "核验：支持 " + event.supported + " / 存疑 " + event.weak + " / 不支持 " + event.unsupported + "，覆盖 " + Math.round((event.coverage || 0) * 100) + "%";
+  if (type === "llm") return "模型 " + (event.model || "") + " · " + Number(event.tokens_in || 0) + " in / " + Number(event.tokens_out || 0) + " out · " + money(event.cost_usd);
+  if (type === "answer") return "模式 " + (event.mode || "") + "，引用 " + (event.citations || 0) + " 条";
+  if (type === "step") return "步骤 " + (event.name || "") + (event.cached ? "（缓存）" : "") + " · " + Number(event.duration_ms || 0) + "ms";
+  if (type === "memory") return "召回 " + (event.count || 0) + " 条长期记忆";
+  return map[type] || type;
+}
+
+function renderTimeline() {
+  var items = [];
+  state.steps.forEach(function (step) {
+    items.push({ label: "步骤 " + step.name + " · " + step.status + " · " + Number(step.duration_ms || 0) + "ms", ts: step.started_at });
+  });
+  state.events.forEach(function (event) {
+    if (event.type === "snapshot" || event.type === "final") return;
+    items.push({ label: eventLabel(event), ts: event.ts, hot: event.type === "answer" || event.type === "error" });
+  });
+  $("timeline").innerHTML = items.length ? items.map(function (item) {
+    var time = item.ts ? String(item.ts).slice(11, 19) : "";
+    return '<li class="' + (item.hot ? "hot" : "") + '"><span class="ev">' + esc(item.label) + '</span><span class="t">' + esc(time) + '</span></li>';
+  }).join("") : '<li class="muted">等待事件</li>';
+}
+
+function renderAnswer(run) {
+  var answer = (run && run.answer) || {};
+  var box = $("answerBox");
+  if (!answer || !answer.answer) {
+    box.innerHTML = state.active ? '<div class="muted">研究进行中，上方时间线会持续更新。</div>' : "";
+    $("citationsBox").innerHTML = "";
+    $("claimsBox").innerHTML = "";
+    return;
+  }
+  var cls = "answer";
+  if (answer.mode === "clarify") cls += " clarify";
+  if (answer.mode === "refused" || answer.mode === "budget_stop") cls += " refused";
+  var html = '<div class="' + cls + '">' + esc(answer.answer) + '</div>';
+  var warnings = answer.warnings || [];
+  if (warnings.length) {
+    html += '<div class="warn-box">' + warnings.map(function (w) { return esc(w); }).join("\n") + '</div>';
+  }
+  if (answer.mode === "clarify") {
+    $("clarifyBox").style.display = "block";
+  } else {
+    $("clarifyBox").style.display = "none";
+  }
+  box.innerHTML = html;
+
+  var citations = answer.citations || [];
+  if (citations.length) {
+    $("citationsBox").innerHTML = '<h3>Citations / 引用（' + citations.length + '）</h3>' + citations.map(function (c) {
+      return '<details class="citation"><summary><span class="n">[' + c.n + ']</span><span>' + esc(c.source || c.title || c.chunk_id) + '</span>' +
+        '<span class="' + esc(c.status === "supported" ? "support" : "weak") + '">' + esc(c.status || "") + '</span></summary>' +
+        '<div class="body"><div class="mono muted">' + esc(c.chunk_id) + (c.page ? " · p." + esc(c.page) : "") + '</div>' +
+        '<blockquote>' + esc(c.quote) + '</blockquote></div></details>';
+    }).join("");
+  } else {
+    $("citationsBox").innerHTML = "";
+  }
+
+  var claims = answer.claims || [];
+  if (claims.length) {
+    $("claimsBox").innerHTML = '<h3>Claims / 结论核验</h3>' + claims.map(function (claim, index) {
+      var status = claim.status || "unknown";
+      return '<div class="claim"><div class="text"><span class="mono muted">' + index + '.</span> ' + esc(claim.text) + '</div>' +
+        '<span class="' + esc(status) + '">' + esc(status) + '</span> <span class="muted">' + esc(claim.reason || "") + '</span></div>';
+    }).join("");
+  } else {
+    $("claimsBox").innerHTML = "";
+  }
+  if (answer.near_miss && answer.near_miss.length) {
+    $("claimsBox").innerHTML += '<h3>Near miss / 相近证据</h3>' + answer.near_miss.map(function (item) {
+      return '<div class="claim"><div class="mono muted">' + esc(item.source) + '</div><div>' + esc(item.excerpt) + '</div></div>';
+    }).join("");
+  }
+}
+
+function renderRun(run) {
+  state.run = run;
+  state.steps = run.steps || [];
+  state.active = !!run.active;
+  $("emptyState").style.display = "none";
+  $("runView").style.display = "block";
+  $("runId").textContent = run.id;
+  $("runQuestion").textContent = run.question;
+  $("runStatus").className = "status " + (run.status || "");
+  $("runStatus").textContent = statusLabel(run.status);
+  $("cancelBtn").disabled = !run.active;
+  renderBudget(run);
+  renderAnswer(run);
+  renderTimeline();
+  loadRuns();
+}
+
+function closeStream() {
+  if (state.es) { state.es.close(); state.es = null; }
+}
+
+function openStream(runId) {
+  closeStream();
+  state.events = [];
+  var es = new EventSource("/api/runs/" + encodeURIComponent(runId) + "/events");
+  state.es = es;
+  var types = ["snapshot", "run", "memory", "memory_written", "step", "retrieved", "read", "claims", "verification", "llm", "answer", "budget", "final", "error", "cancelling"];
+  types.forEach(function (type) {
+    es.addEventListener(type, function (message) {
+      var event = JSON.parse(message.data);
+      if (type === "snapshot") {
+        state.steps = event.steps || [];
+        if (event.run) {
+          state.run = event.run;
+          $("runStatus").className = "status " + (event.run.status || "");
+          $("runStatus").textContent = statusLabel(event.run.status);
+        }
+      } else {
+        state.events.push(event);
+        if (type === "llm" && state.run) {
+          state.run.spent_usd = Number(state.run.spent_usd || 0) + Number(event.cost_usd || 0);
+        }
+      }
+      renderTimeline();
+      if (type === "final") {
+        closeStream();
+        setTimeout(function () { selectRun(runId, true); }, 150);
+      }
+      if (type === "error") {
+        $("answerBox").innerHTML = '<div class="warn-box">' + esc(event.message || "运行失败") + '</div>';
+      }
+    });
+  });
+  es.onerror = function () {
+    // EventSource reconnects by itself; the snapshot event restores state.
+  };
+}
+
+async function selectRun(runId, quiet) {
+  closeStream();
+  try {
+    var run = await api("/api/runs/" + encodeURIComponent(runId));
+    state.events = [];
+    renderRun(run);
+    if (run.active) openStream(runId);
+    else if (!quiet) openStream(runId);
+    loadRuns();
+  } catch (err) {
+    $("emptyState").style.display = "block";
+    $("emptyState").textContent = err.message;
+  }
+}
+
+$("runForm").addEventListener("submit", async function (event) {
+  event.preventDefault();
+  var question = $("question").value.trim();
+  if (!question) return;
+  var payload = {
+    question: question,
+    en_query: $("enQuery").value.trim() || null,
+    no_rerank: $("noRerank").checked,
+    budget_usd: Number($("budget").value) || 0.03,
+    max_calls: Number($("maxCalls").value) || 14
+  };
+  $("startBtn").disabled = true;
+  try {
+    var result = await api("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    await selectRun(result.run_id);
+  } catch (err) {
+    alert("提交失败：" + err.message);
+  } finally {
+    $("startBtn").disabled = false;
+  }
+});
+
+$("refreshBtn").addEventListener("click", function () { if (state.run) selectRun(state.run.id, true); });
+
+$("cancelBtn").addEventListener("click", async function () {
+  if (!state.run) return;
+  try {
+    await api("/api/runs/" + encodeURIComponent(state.run.id) + "/cancel", { method: "POST" });
+    state.events.push({ type: "cancelling", ts: new Date().toISOString() });
+    renderTimeline();
+  } catch (err) { alert(err.message); }
+});
+
+$("clarifyBtn").addEventListener("click", async function () {
+  if (!state.run) return;
+  var answer = $("clarifyAnswer").value.trim();
+  if (!answer) return;
+  try {
+    await api("/api/runs/" + encodeURIComponent(state.run.id) + "/resume", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answer: answer })
+    });
+    $("clarifyBox").style.display = "none";
+    openStream(state.run.id);
+  } catch (err) { alert(err.message); }
+});
+
+Array.prototype.forEach.call(document.querySelectorAll(".tabs button"), function (button) {
+  button.addEventListener("click", function () {
+    var tab = button.getAttribute("data-tab");
+    state.tab = tab;
+    Array.prototype.forEach.call(document.querySelectorAll(".tabs button"), function (item) {
+      item.classList.toggle("active", item === button);
+    });
+    ["budget", "memory", "costs"].forEach(function (name) {
+      $("tab-" + name).style.display = name === tab ? "block" : "none";
+    });
+    if (tab === "memory") loadMemory();
+    if (tab === "costs") loadCosts();
+  });
+});
+
+async function loadMemory() {
+  try {
+    var data = await api("/api/memory?limit=50");
+    var items = data.items || [];
+    $("memoryList").innerHTML = items.length ? items.map(function (item) {
+      return '<div class="mem"><div class="kind">' + esc(item.kind) + ' · ' + esc(item.id) + '</div>' +
+        '<div class="text">' + esc(item.text) + '</div>' +
+        '<button class="del" data-id="' + esc(item.id) + '" type="button">删除</button></div>';
+    }).join("") : '<div class="muted">还没有记忆。先写一条 preference 试试。</div>';
+    Array.prototype.forEach.call(document.querySelectorAll("#memoryList .del"), function (button) {
+      button.addEventListener("click", async function () {
+        if (!confirm("删除这条记忆？")) return;
+        await api("/api/memory/" + encodeURIComponent(button.getAttribute("data-id")), { method: "DELETE" });
+        loadMemory();
+      });
+    });
+  } catch (err) { $("memoryList").innerHTML = '<div class="warn-box">' + esc(err.message) + '</div>'; }
+}
+
+$("memAdd").addEventListener("click", async function () {
+  var text = $("memText").value.trim();
+  if (!text) return;
+  try {
+    await api("/api/memory", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: $("memKind").value, text: text }) });
+    $("memText").value = "";
+    loadMemory();
+  } catch (err) { alert(err.message); }
+});
+
+async function loadCosts() {
+  try {
+    var data = await api("/api/costs?days=7");
+    $("costSummary").innerHTML = '<div class="grid2"><div class="stat"><div class="k">调用</div><div class="v">' + data.totals.calls + '</div></div>' +
+      '<div class="stat"><div class="k">花费</div><div class="v">' + money(data.totals.cost_usd) + '</div></div></div>';
+    $("costDaily").innerHTML = (data.by_day || []).length ? data.by_day.map(function (row) {
+      return '<div class="kv"><span>' + esc(row.day) + '</span><span class="v">' + row.calls + ' · ' + money(row.cost_usd) + '</span></div>';
+    }).join("") : '<div class="muted">窗口内没有模型调用。</div>';
+  } catch (err) { $("costSummary").innerHTML = '<div class="warn-box">' + esc(err.message) + '</div>'; }
+}
+
+$("fbSend").addEventListener("click", async function () {
+  if (!state.run) { alert("先选一条运行"); return; }
+  try {
+    await api("/api/runs/" + encodeURIComponent(state.run.id) + "/feedback", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ claim_id: $("fbClaim").value.trim() || null, verdict: $("fbVerdict").value, note: $("fbNote").value.trim() || null })
+    });
+    $("fbNote").value = "";
+    loadMemory();
+    alert("反馈已记录" + ($("fbVerdict").value !== "correct" ? "，并写入 correction 记忆" : ""));
+  } catch (err) { alert(err.message); }
+});
+
+loadHealth();
+loadRuns();
+setInterval(loadHealth, 30000);
+</script>
+</body>
+</html>

@@ -101,10 +101,35 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_llm_request ON llm_calls(run_id, request_h
 CREATE INDEX IF NOT EXISTS idx_llm_run ON llm_calls(run_id, created_at);
 """
 
+SCHEMA_V4 = """
+CREATE TABLE IF NOT EXISTS memories (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '',
+    source_run_id TEXT,
+    uses INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_memories_kind ON memories(kind, created_at);
+CREATE INDEX IF NOT EXISTS idx_memories_run ON memories(source_run_id);
+CREATE TABLE IF NOT EXISTS feedback (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    claim_id TEXT,
+    verdict TEXT NOT NULL,
+    note TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_run ON feedback(run_id, created_at);
+"""
+
 MIGRATIONS: list[tuple[int, str]] = [
     (1, SCHEMA_V1),
     (2, SCHEMA_V2),
     (3, SCHEMA_V3),
+    (4, SCHEMA_V4),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 SCHEMA = SCHEMA_V1

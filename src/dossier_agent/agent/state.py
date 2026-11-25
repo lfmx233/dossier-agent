@@ -137,6 +137,9 @@ class AgentState:
     clarification_needed: bool = False
     clarification_question: str = ""
     clarification_answer: str = ""
+    memory_context: str = ""
+    memory_ids: list[str] = field(default_factory=list)
+    memory_loaded: bool = False
     budget_exhausted: bool = False
     budget_reason: str = ""
     refusal_reason: str = ""
@@ -399,7 +402,7 @@ class RunContext:
     def step_rows(self) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             "SELECT step_key, name, status, duration_ms, started_at, finished_at"
-            " FROM steps WHERE run_id = ? ORDER BY started_at, step_key",
+            " FROM steps WHERE run_id = ? ORDER BY started_at, rowid",
             (self.state.run_id,),
         ).fetchall()
         return [dict(row) for row in rows]

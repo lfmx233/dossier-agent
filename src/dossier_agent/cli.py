@@ -1,8 +1,8 @@
 """Command line entry point.
 
-W2 surface: build the pinned corpus and index, run or resume the agent
-state machine, inspect a run, and score the B0/B1 baselines. The HTTP API
-and memory layer arrive in W3.
+W3 surface: build the pinned corpus and index, run or resume the agent
+state machine, inspect a run, manage long-term memory and feedback, serve
+the HTTP API and single-page UI, and score offline baselines.
 """
 
 from __future__ import annotations
@@ -226,6 +226,89 @@ def cmd_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from .api.server import app
+
+    print(f"[serve] http://{args.host}:{args.port}")
+    uvicorn.run(app, host=args.host, port=args.port, log_level=args.log_level)
+    return 0
+
+
+def cmd_memory_list(args: argparse.Namespace) -> int:
+    from .agent import memory
+    from .index.store import connect
+
+    conn = connect()
+    try:
+        rows = memory.list_memories(conn, kind=args.kind, query=args.query, limit=args.limit)
+        counts = memory.counts(conn)
+    finally:
+        conn.close()
+    if args.json:
+        print(json.dumps({"items": rows, "counts": counts}, ensure_ascii=False, indent=2))
+        return 0
+    print("counts " + " ".join(f"{key}={value}" for key, value in sorted(counts.items())))
+    for row in rows:
+        print(f"{row['id']}  {row['kind']:<12} {row['text']}")
+    return 0
+
+
+def cmd_memory_add(args: argparse.Namespace) -> int:
+    from .agent import memory
+    from .index.store import connect
+
+    conn = connect()
+    try:
+        row = memory.add_memory(conn, args.kind, args.text, tags=args.tags)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+    print(json.dumps(row, ensure_ascii=False))
+    return 0
+
+
+def cmd_memory_delete(args: argparse.Namespace) -> int:
+    from .agent import memory
+    from .index.store import connect
+
+    conn = connect()
+    try:
+        deleted = memory.delete_memory(conn, args.memory_id)
+    finally:
+        conn.close()
+    if not deleted:
+        print(f"memory not found: {args.memory_id}", file=sys.stderr)
+        return 1
+    print(f"deleted {args.memory_id}")
+    return 0
+
+
+def cmd_feedback(args: argparse.Namespace) -> int:
+    from .agent import memory
+    from .agent.state import get_run
+    from .index.store import connect
+
+    conn = connect()
+    try:
+        if get_run(conn, args.run_id) is None:
+            print(f"run not found: {args.run_id}", file=sys.stderr)
+            return 1
+        row = memory.record_feedback(
+            conn, run_id=args.run_id, claim_id=args.claim_id, verdict=args.verdict, note=args.note
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    finally:
+        conn.close()
+    print(json.dumps(row, ensure_ascii=False))
+    return 0
+
+
 def cmd_runs(args: argparse.Namespace) -> int:
     from .agent.state import list_runs
     from .index.store import connect
@@ -281,6 +364,96 @@ def cmd_eval_answer(args: argparse.Namespace) -> int:
         )
         print(f"  {row['answer'][:160]}")
     return 0
+
+
+def cmd_eval_report(args: argparse.Namespace) -> int:
+    from hashlib import sha256
+    from pathlib import Path
+
+    from .eval.baseline import QUESTIONS_PATH, load_questions
+    from .eval.report import aggregate, render_markdown
+    from .eval.runner import CONFIGS, run_eval
+    from .llm.client import LLMClient
+
+    configs = [item.strip() for item in args.configs.split(",") if item.strip()]
+    unknown = [item for item in configs if item not in CONFIGS]
+    if unknown:
+        print(f"unknown config(s): {', '.join(unknown)}", file=sys.stderr)
+        return 2
+    questions = load_questions()
+    if args.question_id:
+        questions = [item for item in questions if item["id"] == args.question_id]
+    if args.limit:
+        questions = questions[: args.limit]
+    if not questions:
+        print("no questions selected", file=sys.stderr)
+        return 2
+    client = LLMClient()
+    if not client.available:
+        print("DEEPSEEK_API_KEY is not set; refusing to write a fake report", file=sys.stderr)
+        return 1
+    out = Path(args.out) if args.out else PROJECT_ROOT / "eval" / "report.md"
+    rows_path = Path(args.rows) if args.rows else PROJECT_ROOT / "eval" / "results" / "rows.jsonl"
+
+    def progress(config: str, index: int, total: int, row: dict) -> None:
+        if row.get("error"):
+            status = "error"
+        elif row.get("judge_error"):
+            status = "judge-error"
+        elif row.get("score") is not None:
+            status = f"score={row['score']}"
+        else:
+            status = "unjudged"
+        print(
+            f"[{config}] {index}/{total} {row.get('question_id')} {status} {row.get('latency_ms')}ms",
+            file=sys.stderr,
+        )
+
+    command = "dossier eval report --configs " + ",".join(configs)
+    if args.limit:
+        command += f" --limit {args.limit}"
+    if args.question_id:
+        command += f" --question-id {args.question_id}"
+    if args.no_judge:
+        command += " --no-judge"
+    try:
+        rows = run_eval(
+            configs,
+            questions=questions,
+            client=client,
+            judge=not args.no_judge,
+            rows_path=rows_path,
+            fresh=args.fresh,
+            progress=progress,
+        )
+    except Exception as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    report = aggregate(rows, questions, configs)
+    markdown = render_markdown(
+        report,
+        rows,
+        command=command,
+        rows_path=str(rows_path),
+        dataset_sha256=sha256(QUESTIONS_PATH.read_bytes()).hexdigest(),
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(markdown, encoding="utf-8")
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print(f"wrote {out}")
+        for config, item in report["configs"].items():
+            score = item.get("score_pct")
+            score_text = "n/a" if score is None else f"{score:.1f}%"
+            cite = item["citations"]["rate"]
+            cite_text = "n/a" if cite is None else f"{cite:.1%}"
+            print(
+                f"  {config:<3} rows={item['rows']:<3} score={score_text:<7}"
+                f" citations={cite_text:<7} errors={item['errors']} judge_errors={item['judge_errors']}"
+            )
+    errors = sum(item["errors"] + item["judge_errors"] for item in report["configs"].values())
+    return 1 if errors else 0
 
 
 def cmd_eval_baseline(args: argparse.Namespace) -> int:
@@ -352,6 +525,17 @@ def build_parser() -> argparse.ArgumentParser:
     answer.add_argument("--json", action="store_true")
     answer.set_defaults(func=cmd_eval_answer)
 
+    report = ev_sub.add_parser("report", help="run 30 questions and write eval/report.md")
+    report.add_argument("--configs", default="b0,b1,b2", help="comma-separated b0,b1,b2,a1,a2,a3")
+    report.add_argument("--limit", type=int, default=None)
+    report.add_argument("--question-id", dest="question_id", default=None)
+    report.add_argument("--no-judge", action="store_true", help="skip the judge and score columns")
+    report.add_argument("--fresh", action="store_true", help="ignore and truncate the rows cache")
+    report.add_argument("--out", default=None, help="report path (default eval/report.md)")
+    report.add_argument("--rows", default=None, help="raw JSONL path (default eval/results/rows.jsonl)")
+    report.add_argument("--json", action="store_true")
+    report.set_defaults(func=cmd_eval_report)
+
     run_parser = sub.add_parser("run", help="run the agent on one question")
     run_parser.add_argument("question")
     run_parser.add_argument("--en-query", dest="en_query", help="manual English search query")
@@ -377,6 +561,36 @@ def build_parser() -> argparse.ArgumentParser:
     runs_parser = sub.add_parser("runs", help="list recent runs")
     runs_parser.add_argument("--limit", type=int, default=20)
     runs_parser.set_defaults(func=cmd_runs)
+
+    serve_parser = sub.add_parser("serve", help="serve the HTTP API and single-page UI")
+    serve_parser.add_argument("--host", default="127.0.0.1")
+    serve_parser.add_argument("--port", type=int, default=8000)
+    serve_parser.add_argument("--log-level", dest="log_level", default="info")
+    serve_parser.set_defaults(func=cmd_serve)
+
+    memory_parser = sub.add_parser("memory", help="long-term memory")
+    memory_sub = memory_parser.add_subparsers(dest="memory_command", required=True)
+    memory_list = memory_sub.add_parser("list", help="list memories")
+    memory_list.add_argument("--kind", default=None)
+    memory_list.add_argument("--query", default=None)
+    memory_list.add_argument("--limit", type=int, default=50)
+    memory_list.add_argument("--json", action="store_true")
+    memory_list.set_defaults(func=cmd_memory_list)
+    memory_add = memory_sub.add_parser("add", help="write one memory")
+    memory_add.add_argument("kind", choices=["preference", "glossary", "correction", "lesson"])
+    memory_add.add_argument("text")
+    memory_add.add_argument("--tags", default="")
+    memory_add.set_defaults(func=cmd_memory_add)
+    memory_delete = memory_sub.add_parser("delete", help="delete one memory")
+    memory_delete.add_argument("memory_id")
+    memory_delete.set_defaults(func=cmd_memory_delete)
+
+    feedback_parser = sub.add_parser("feedback", help="record a correction on a run")
+    feedback_parser.add_argument("run_id")
+    feedback_parser.add_argument("--claim-id", dest="claim_id", default=None)
+    feedback_parser.add_argument("--verdict", default="incorrect", choices=["incorrect", "partial", "correct"])
+    feedback_parser.add_argument("--note", default=None)
+    feedback_parser.set_defaults(func=cmd_feedback)
 
     return parser
 

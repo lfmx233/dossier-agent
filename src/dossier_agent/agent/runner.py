@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from ..citations import extractive_answer, source_label
 from ..config import get_settings
 from ..index import store
 from ..llm.client import LLMClient
-from . import answerer, planner, retriever, verifier
+from . import answerer, memory, planner, retriever, verifier
 from .llm import BudgetedLLM
 from .state import (
     AgentState,
@@ -26,6 +26,10 @@ from .state import (
 )
 
 MAX_ROUNDS = 2
+
+
+class RunCancelled(RuntimeError):
+    pass
 
 
 class AgentRunner:
@@ -40,6 +44,11 @@ class AgentRunner:
         max_calls: int = 14,
         max_input_tokens: int = 150_000,
         max_wall_s: float = 150.0,
+        on_event: Callable[[dict[str, Any]], None] | None = None,
+        should_cancel: Callable[[], bool] | None = None,
+        verify_semantics: bool = True,
+        write_memory: bool = True,
+        use_memory: bool = True,
     ) -> None:
         self.db_path = db_path or get_settings().db_path
         self.client = client if client is not None else LLMClient()
@@ -49,6 +58,11 @@ class AgentRunner:
         self.max_calls = max_calls
         self.max_input_tokens = max_input_tokens
         self.max_wall_s = max_wall_s
+        self.on_event = on_event
+        self.should_cancel = should_cancel
+        self.verify_semantics = verify_semantics
+        self.write_memory = write_memory
+        self.use_memory = use_memory
 
     def start(self, question: str, *, run_id: str | None = None) -> dict[str, Any]:
         conn = store.connect(self.db_path)
@@ -56,7 +70,7 @@ class AgentRunner:
             ctx = RunContext.create(
                 conn,
                 question,
-                budget_usd=self.budget_usd or 0.03,
+                budget_usd=self.budget_usd if self.budget_usd is not None else 0.03,
                 run_id=run_id,
                 max_calls=self.max_calls,
                 max_input_tokens=self.max_input_tokens,
@@ -89,8 +103,11 @@ class AgentRunner:
 
     def _run(self, ctx: RunContext) -> dict[str, Any]:
         state = ctx.state
+        self._load_memory(ctx)
+        self._emit("run", run_id=state.run_id, question=state.question, status="running")
         try:
             while True:
+                self._check_cancel()
                 if state.phase == "PLAN":
                     self._plan(ctx)
                 elif state.phase == "RETRIEVE":
@@ -110,15 +127,74 @@ class AgentRunner:
                     return state.answer or {}
                 else:
                     raise RuntimeError(f"unknown phase: {state.phase}")
+        except RunCancelled:
+            state.error = "cancelled"
+            ctx.save(status="cancelled")
+            result = {
+                "run_id": state.run_id,
+                "mode": "cancelled",
+                "answer": "运行已取消。",
+                "citations": [],
+                "claims": [],
+                "warnings": _union(state.warnings, ["运行已取消"]),
+                "cost": ctx.usage(),
+            }
+            self._emit("cancelled", run_id=state.run_id, message=result["answer"])
+            return result
         except BudgetExceeded as exc:
             return self._budget_stop(ctx, exc.reason)
         except Exception as exc:
             state.error = str(exc)
             ctx.save(status="failed")
+            self._emit("error", run_id=state.run_id, message=str(exc))
             raise
 
+    def _load_memory(self, ctx: RunContext) -> None:
+        state = ctx.state
+        if state.memory_loaded:
+            return
+        if not self.use_memory:
+            state.memory_loaded = True
+            ctx.save()
+            return
+        items = memory.recall(ctx.conn, state.question, limit=5)
+        state.memory_ids = [str(item["id"]) for item in items]
+        state.memory_context = memory.format_context(items)
+        state.memory_loaded = True
+        ctx.save(status="running")
+        self._emit("memory", run_id=state.run_id, count=len(items), ids=state.memory_ids)
+
+    def _check_cancel(self) -> None:
+        if self.should_cancel is not None and self.should_cancel():
+            raise RunCancelled("cancelled by client")
+
+    def _emit(self, event_type: str, **payload: Any) -> None:
+        if self.on_event is None:
+            return
+        try:
+            self.on_event({"type": event_type, **payload})
+        except Exception:
+            # A broken SSE subscriber must not fail a paid run.
+            pass
+
+    def _emit_step(self, ctx: RunContext, name: str) -> None:
+        item = next((row for row in reversed(ctx.trace) if row.get("name") == name), None)
+        if item is None:
+            return
+        self._emit(
+            "step",
+            name=item.get("name"),
+            status=item.get("status"),
+            duration_ms=item.get("duration_ms", 0),
+            cached=bool(item.get("cached")),
+        )
+
     def _llm(self, ctx: RunContext) -> BudgetedLLM:
-        return BudgetedLLM(ctx, self.client)
+        return BudgetedLLM(
+            ctx,
+            self.client,
+            on_call=lambda payload: self._emit("llm", **payload),
+        )
 
     def _plan(self, ctx: RunContext) -> None:
         state = ctx.state
@@ -129,18 +205,28 @@ class AgentRunner:
                 "question": state.question,
                 "search_query": self.search_query,
                 "clarification_answer": state.clarification_answer,
+                "memory_ids": state.memory_ids,
             },
             lambda: planner.plan(
                 state.question,
                 llm=llm,
                 search_query=self.search_query,
                 clarification_answer=state.clarification_answer or None,
+                memory_context=state.memory_context,
             ),
         ).output
+        self._emit_step(ctx, "plan")
         state.sub_questions = result.get("sub_questions") or [state.question]
         state.search_queries = result.get("search_queries") or []
         state.clarification_needed = bool(result.get("clarification_needed"))
         state.clarification_question = result.get("clarification_question") or ""
+        self._emit(
+            "plan",
+            run_id=state.run_id,
+            sub_questions=state.sub_questions,
+            search_queries=state.search_queries,
+            clarification_needed=state.clarification_needed,
+        )
         if state.clarification_needed:
             state.phase = "CLARIFY"
             state.answer = {
@@ -172,6 +258,7 @@ class AgentRunner:
                 llm=llm,
             ),
         ).output
+        self._emit_step(ctx, f"retrieve_r{state.round_no}")
         state.search_queries = _union(state.search_queries, result.get("queries") or [])
         state.pending_queries = []
         candidates = result.get("candidates") or []
@@ -180,6 +267,15 @@ class AgentRunner:
         )
         state.selected_ids = list(result.get("selected_ids") or [])
         state.warnings = _union(state.warnings, result.get("warnings") or [])
+        self._emit(
+            "retrieved",
+            run_id=state.run_id,
+            round=state.round_no,
+            queries=list(queries),
+            candidates=len(candidates),
+            selected=len(state.selected_ids),
+            warnings=list(result.get("warnings") or []),
+        )
         if not candidates:
             state.phase = "REFUSE"
             state.missing = state.sub_questions or [state.question]
@@ -205,6 +301,13 @@ class AgentRunner:
             {"selected_ids": state.selected_ids},
             lambda: retriever.read_context(ctx.conn, state.selected_ids),
         ).output
+        self._emit_step(ctx, f"read_r{state.round_no}")
+        self._emit(
+            "read",
+            run_id=state.run_id,
+            round=state.round_no,
+            chunks=len(context or []),
+        )
         if not context:
             state.phase = "REFUSE"
             state.missing = state.sub_questions or [state.question]
@@ -232,12 +335,21 @@ class AgentRunner:
                     list(evidence.values()),
                     llm=self._llm(ctx),
                     warnings=state.warnings,
+                    memory_context=state.memory_context,
                 ),
             ).output
+            self._emit_step(ctx, f"draft_r{state.round_no}")
             state.claims = draft.get("claims") or []
             state.draft = draft
             state.missing = _union(state.missing, draft.get("missing") or [])
             state.warnings = _union(state.warnings, draft.get("warnings") or [])
+            self._emit(
+                "claims",
+                run_id=state.run_id,
+                round=state.round_no,
+                claims=len(state.claims),
+                mode=draft.get("mode") or "extractive",
+            )
         verification = ctx.step(
             f"verify_r{state.round_no}",
             {"claims": state.claims, "context_ids": state.context_ids},
@@ -246,11 +358,24 @@ class AgentRunner:
                 evidence,
                 state.sub_questions,
                 llm=self._llm(ctx),
+                semantic=self.verify_semantics,
             ),
         ).output
+        self._emit_step(ctx, f"verify_r{state.round_no}")
         state.verification = verification
         state.warnings = _union(state.warnings, verification.get("warnings") or [])
         state.missing = _union(state.missing, verification.get("missing") or [])
+        self._emit(
+            "verification",
+            run_id=state.run_id,
+            round=state.round_no,
+            supported=int(verification.get("supported") or 0),
+            weak=int(verification.get("weak") or 0),
+            unsupported=int(verification.get("unsupported") or 0),
+            coverage=verification.get("coverage", 0),
+            passed=bool(verification.get("passed")),
+            semantic_checked=bool(verification.get("semantic_checked")),
+        )
         if verification.get("passed"):
             state.phase = "ANSWER"
         elif int(verification.get("supported") or 0) > 0 and state.round_no >= MAX_ROUNDS:
@@ -271,8 +396,10 @@ class AgentRunner:
                     state.missing,
                     state.search_queries,
                     llm=self._llm(ctx),
+                    memory_context=state.memory_context,
                 ),
             ).output
+            self._emit_step(ctx, f"followup_r{state.round_no}")
             state.pending_queries = list(follow or [])
             state.round_no += 1
             state.claims = []
@@ -318,7 +445,37 @@ class AgentRunner:
         state.phase = "DONE"
         ctx.set_answer(result)
         ctx.save(status="done")
+        self._write_memory(ctx)
+        self._emit(
+            "answer",
+            run_id=state.run_id,
+            mode=result.get("mode"),
+            answer=answer_text,
+            citations=len(citations),
+            claims=len(claims),
+            cost=result.get("cost"),
+            warnings=result.get("warnings"),
+        )
         return result
+
+    def _write_memory(self, ctx: RunContext) -> None:
+        state = ctx.state
+        if not self.write_memory or not state.answer:
+            return
+        try:
+            item = memory.write_session_summary(
+                ctx.conn,
+                run_id=state.run_id,
+                question=state.question,
+                answer=state.answer,
+            )
+        except Exception as exc:
+            # A memory write is useful, not load-bearing. Never fail a paid run here.
+            state.warnings = _union(state.warnings, [f"写入会话摘要失败：{exc}"])
+            self._emit("warning", run_id=state.run_id, message=f"写入会话摘要失败：{exc}")
+            return
+        if item:
+            self._emit("memory_written", run_id=state.run_id, memory_id=item.get("id"))
 
     def _refuse(self, ctx: RunContext, reason: str) -> dict[str, Any]:
         state = ctx.state
@@ -335,6 +492,16 @@ class AgentRunner:
         state.phase = "DONE"
         ctx.set_answer(result)
         ctx.save(status="done")
+        self._emit(
+            "answer",
+            run_id=state.run_id,
+            mode=result.get("mode"),
+            answer=result.get("answer"),
+            citations=0,
+            claims=0,
+            cost=result.get("cost"),
+            warnings=result.get("warnings"),
+        )
         return result
 
     def _budget_stop(self, ctx: RunContext, reason: str) -> dict[str, Any]:
@@ -377,6 +544,23 @@ class AgentRunner:
         state.phase = "DONE"
         ctx.set_answer(result)
         ctx.save(status="done")
+        self._write_memory(ctx)
+        self._emit(
+            "budget",
+            run_id=state.run_id,
+            reason=reason,
+            budget=result.get("budget"),
+        )
+        self._emit(
+            "answer",
+            run_id=state.run_id,
+            mode=result.get("mode"),
+            answer=result.get("answer"),
+            citations=len(result.get("citations") or []),
+            claims=0,
+            cost=result.get("cost"),
+            warnings=result.get("warnings"),
+        )
         return result
 
 
@@ -527,7 +711,7 @@ def show_run(run_id: str, *, db_path: Path | None = None) -> dict[str, Any] | No
             dict(item)
             for item in conn.execute(
                 "SELECT step_key, name, status, duration_ms, started_at, finished_at"
-                " FROM steps WHERE run_id = ? ORDER BY started_at, step_key",
+                " FROM steps WHERE run_id = ? ORDER BY started_at, rowid",
                 (run_id,),
             ).fetchall()
         ]

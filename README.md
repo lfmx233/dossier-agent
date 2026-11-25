@@ -4,7 +4,7 @@
 
 Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档共 227 篇，加一篇 92 页论文，采集 228 个文件，解析后合计约 268 万字符。你用中文提问，它拆解问题、检索、逐条核对证据，给出带页码和章节的引用。进程被杀掉可以续跑，预算花完会停。
 
-> 状态：W2 完成。语料、30 题、BM25 baseline、检索与引用链路、Agent 状态机、预算、拒答和断点续跑已进仓库，记录见 [docs/W0.md](docs/W0.md)、[docs/W1.md](docs/W1.md) 与 [docs/W2.md](docs/W2.md)。W3 做记忆、API、前端与 30 题全量评测。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
+> 状态：W3 离线部分完成。语料、30 题、BM25 baseline、检索与引用链路、Agent 状态机、预算、拒答、断点续跑、记忆、FastAPI + SSE、单页前端与评测框架已进仓库，记录见 [docs/W0.md](docs/W0.md)、[docs/W1.md](docs/W1.md)、[docs/W2.md](docs/W2.md) 与 [docs/W3.md](docs/W3.md)。30 题真机评测、judge 分数与 eval/report.md 出数等 `DEEPSEEK_API_KEY`。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
 
 ## 它要解决的三个问题
 
@@ -41,7 +41,7 @@ Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档
 
 ## 快速开始
 
-W2 已经能跑通「中文问题 → 规划 → 检索 → 核验 → 回答/拒答」，以及 kill 后 resume。没有 `DEEPSEEK_API_KEY` 时，规划走确定性路径，重排降级为 RRF 顺序，核验只做字面检查，链路仍然可跑。
+W3 的离线部分已经能跑通「中文问题 → 规划 → 检索 → 核验 → 回答/拒答」，kill 后 resume，以及 serve 起来的单页界面。前端只做了语法检查，没有在真实浏览器点过；没有 `DEEPSEEK_API_KEY` 时，规划走确定性路径，重排降级为 RRF 顺序，核验只做字面检查，链路仍然可跑；`eval report` 会拒绝生成假报告。
 
 ```powershell
 python -m venv .venv
@@ -62,9 +62,21 @@ dossier show RUN_ID
 dossier resume RUN_ID
 dossier cite check --chunk-id graph-api-5cf6d2-045 `
   --quote "Starting in version 1.1.4, the default is 10,007 super-steps."
+
+# Web UI、记忆与反馈
+dossier serve --host 127.0.0.1 --port 8000
+dossier memory list --limit 20
+dossier memory add preference "回答先给结论，引用必须可回查" --tags style
+dossier feedback RUN_ID --verdict incorrect --note "这里把 checkpoint 和 event history 搞混了"
+
+# 30 题评测；没有 key 会退出 1，不写假报告
+dossier eval report --configs b0,b1,b2 --limit 30 `
+  --out eval/report.md --rows eval/results/rows.jsonl
 ```
 
 没有 key 时，`run` 的英文检索词要手动给。给了 `--en-query`，规划步骤完全不调模型；不给会报错，提示配 key 或补英文检索词。有 key 时 planner 会拆子问题、生成检索词，并判断是否需要澄清。
+
+`dossier serve` 起的是单进程 FastAPI，浏览器打开 `http://127.0.0.1:8000` 就是单页界面。左栏发任务和看历史，中栏看答案、引用与逐步时间线，右栏看预算、记忆与花费。事件走 SSE；刷新页面会先拉一次 run 快照，再接着收实时事件。接口列表见 [docs/W3.md](docs/W3.md)。
 
 ## 架构
 
@@ -88,15 +100,18 @@ flowchart LR
 
 ## 评测
 
-30 道题，覆盖单文档事实、跨文档比较、无答案、歧义澄清、表格数字五类。三套配置对比：
+30 道题，覆盖单文档事实、跨文档比较、无答案、歧义澄清、表格数字五类。评测配置：
 
 - B0 不检索，直接让模型答，测基线和幻觉率。
 - B1 单次检索 top-8 直接答，不带核验。
 - B2 完整 Agent。
+- A1 去掉语义核验，只留字面核验。
+- A2 去掉 LLM 重排。
+- A3 去掉记忆召回。
 
-指标：答案正确率、引用支撑率、拒答准确率、澄清准确率、单题成本、p50/p95 延迟、断点续跑成功率。判定用固定 rubric 的 LLM judge，另抽 10 条人工复核。
+指标：答案正确率、引用支撑率、拒答准确率、澄清准确率、单题成本、p50/p95 延迟。判定用固定 rubric 的 LLM judge，2/1/0 三档；人工复核 10 条放在 W4。
 
-结果在 W3 回填到 `eval/report.md`，README 只放结论表，不提前写数。
+调度按 `(config, question_id)` 断点续跑，单题失败不终止整套。报告由 `dossier eval report` 生成，包含总表、分类表、最多 10 个失败案例、成本表与数据集 sha256。当前仓库只有框架和 fake 测试；真实 30 题结果要等 `DEEPSEEK_API_KEY`，README 不提前写数。
 
 ## 设计取舍
 
@@ -137,22 +152,26 @@ dossier-agent/
 │  ├─ PLAN.md                # 完整方案
 │  ├─ W0.md                  # 语料与 baseline 记录
 │  ├─ W1.md                  # 检索与引用验收记录
-│  └─ W2.md                  # 状态机、预算与断点续跑记录
+│  ├─ W2.md                  # 状态机、预算与断点续跑记录
+│  └─ W3.md                  # 记忆、API、前端与评测框架记录
 ├─ eval/
 │  ├─ questions.jsonl        # 30 题，W0 产出
 │  ├─ corpus_stats.json      # 语料统计
-│  └─ w1_acceptance.json     # W1 五题验收结果
+│  ├─ w1_acceptance.json     # W1 五题验收结果
+│  └─ results/               # 评测 JSONL 与 report.md，运行时生成
 ├─ src/dossier_agent/
+│  ├─ __main__.py            # python -m dossier_agent
 │  ├─ config.py              # 运行时路径与配置
 │  ├─ ask.py                 # 检索 → 重排 → 摘句的单链路
 │  ├─ citations.py           # 引用核验、摘句、答案组装
 │  ├─ cli.py
+│  ├─ api/                   # FastAPI、SSE、单页前端
 │  ├─ corpus/                # 采集、解析、分块
 │  ├─ index/                 # SQLite schema、FTS5、RRF、邻居扩展
 │  ├─ retrieval/             # LLM 重排
-│  ├─ agent/                 # 状态机、预算、核验、拒答
+│  ├─ agent/                 # 状态机、预算、核验、拒答、记忆
 │  ├─ llm/                   # DeepSeek 客户端
-│  └─ eval/                  # BM25 baseline、B0/B1
+│  └─ eval/                  # BM25 baseline、B0/B1、judge、评测调度、报告
 ├─ tests/
 └─ data/                     # 运行时数据，不进 Git
 ```
@@ -164,7 +183,7 @@ dossier-agent/
 | W0 | 2 天 | 脚手架、语料采集、解析分块、30 题初稿、BM25 baseline | ✅ 2026-11-25，见 [docs/W0.md](docs/W0.md) |
 | W1 | 5 天 | 索引、检索、重排、引用绑定、CLI | ✅ 2026-11-25，见 [docs/W1.md](docs/W1.md) |
 | W2 | 5 天 | Agent 主循环、核验、拒答、预算、断点 | ✅ 2026-11-25，见 [docs/W2.md](docs/W2.md)；真机语义核验待 key |
-| W3 | 5 天 | 记忆、API、前端、评测与消融 | 30 题一键跑；报告出数 |
+| W3 | 5 天 | 记忆、API、前端、评测与消融 | ✅ 2026-11-26 离线部分，见 [docs/W3.md](docs/W3.md)；30 题真机评测与报告出数待 key |
 | W4 | 3 天 | 打磨、录屏、文档、便携验证 | 换机器能装；3 分钟 demo |
 
 ## 不做

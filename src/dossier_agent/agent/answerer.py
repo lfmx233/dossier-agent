@@ -40,12 +40,16 @@ def draft(
     *,
     llm: Any = None,
     warnings: Sequence[str] = (),
+    memory_context: str = "",
 ) -> dict[str, Any]:
     if llm is not None and getattr(llm, "available", False):
+        system = ANSWER_SYSTEM
+        if memory_context.strip():
+            system += "\n\nRelevant long-term memory (follow preferences and corrections):\n" + memory_context
         try:
             data, _ = llm.chat_json(
                 [
-                    {"role": "system", "content": ANSWER_SYSTEM},
+                    {"role": "system", "content": system},
                     {"role": "user", "content": _user_prompt(question, sub_questions, context_chunks)},
                 ],
                 max_tokens=1600,

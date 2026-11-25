@@ -1,0 +1,62 @@
+from dossier_agent.eval.report import aggregate, render_markdown
+
+QUESTIONS = [
+    {"id": "q1", "type": "single_doc"},
+    {"id": "q2", "type": "no_answer"},
+    {"id": "q3", "type": "ambiguous"},
+]
+
+
+def _row(config, qid, score, *, refused=False, clarified=False, cite="supported", cost=0.01, latency=100):
+    return {
+        "config": config,
+        "question_id": qid,
+        "type": next(item["type"] for item in QUESTIONS if item["id"] == qid),
+        "answer": "answer",
+        "mode": "agent",
+        "run_id": "run-1" if config == "b2" else None,
+        "claims": 1,
+        "citations": [{"chunk_id": "c-1", "status": cite}],
+        "system_refused": refused,
+        "system_clarified": clarified,
+        "refused": refused,
+        "clarified": clarified,
+        "score": score,
+        "score_reason": "reason",
+        "judge": {"model": "judge"},
+        "judge_error": None,
+        "error": None,
+        "cost": {"calls": 1, "cost_usd": cost},
+        "judge_cost": {"calls": 1, "cost_usd": 0.002},
+        "latency_ms": latency,
+        "warnings": [],
+    }
+
+
+def test_aggregate_reports_rates_and_deltas():
+    rows = [
+        _row("b1", "q1", 1, cost=0.02, latency=200),
+        _row("b1", "q2", 2, refused=True, cost=0.01),
+        _row("b2", "q1", 2, cost=0.01),
+        _row("b2", "q2", 2, refused=True, cost=0.01),
+        _row("b2", "q3", 0, clarified=True, cite="weak", cost=0.01),
+    ]
+    report = aggregate(rows, QUESTIONS, ["b1", "b2"])
+    assert report["configs"]["b1"]["score_mean"] == 1.5
+    assert report["configs"]["b1"]["score_pct"] == 75.0
+    assert report["configs"]["b2"]["refusal"]["correct"] == 1
+    assert report["configs"]["b2"]["refusal"]["rate"] == 1.0
+    assert report["configs"]["b2"]["clarification"]["correct"] == 1
+    assert report["configs"]["b2"]["citations"]["supported"] == 2
+    assert report["configs"]["b2"]["citations"]["weak"] == 1
+    assert report["configs"]["b2"]["citations"]["rate"] == 2 / 3
+    assert report["configs"]["b2"]["latency_ms"]["p50"] == 100
+    assert any("B2 正确率" in line for line in report["conclusion"])
+
+    markdown = render_markdown(report, rows, dataset_sha256="abc", command="dossier eval report")
+    assert "# Dossier Agent 30 题评测报告" in markdown
+    assert "75.0%" in markdown
+    assert "100.0%（1/1）" in markdown
+    assert "B1 - B2" in markdown
+    assert "q3" in markdown
+    assert "abc" in markdown

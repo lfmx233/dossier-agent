@@ -31,6 +31,7 @@ def verify(
     sub_questions: Sequence[str],
     *,
     llm: Any = None,
+    semantic: bool = True,
 ) -> dict[str, Any]:
     checked = []
     literal_ok: list[bool] = []
@@ -56,11 +57,13 @@ def verify(
         for item in normalized:
             item["covers"] = all_indexes
 
-    semantic: dict[int, dict[str, str]] = {}
+    verdicts: dict[int, dict[str, str]] = {}
     semantic_checked = False
     warnings: list[str] = []
     eligible = [index for index, ok in enumerate(literal_ok) if ok]
-    if eligible and llm is not None and getattr(llm, "available", False):
+    if eligible and not semantic:
+        warnings.append("消融：关闭语义核验，结论仅保留字面证据")
+    elif eligible and llm is not None and getattr(llm, "available", False):
         try:
             data, _ = llm.chat_json(
                 [
@@ -69,9 +72,9 @@ def verify(
                 ],
                 max_tokens=900,
             )
-            semantic = _parse_verdicts(data)
-            semantic_checked = bool(semantic)
-            if not semantic:
+            verdicts = _parse_verdicts(data)
+            semantic_checked = bool(verdicts)
+            if not verdicts:
                 warnings.append("语义核验未返回可解析的判断，结论降级为仅字面核验")
         except LLMError as exc:
             warnings.append(f"语义核验调用失败，结论降级为仅字面核验：{exc}")
@@ -100,7 +103,7 @@ def verify(
             status = "weak"
             reason = "仅通过字面核验，未做语义判断"
         else:
-            verdict = semantic.get(index, {})
+            verdict = verdicts.get(index, {})
             label = verdict.get("verdict", "no")
             reason = verdict.get("reason", "模型未返回该条判断")
             if label == "yes":

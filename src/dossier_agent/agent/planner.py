@@ -39,6 +39,7 @@ def plan(
     llm: Any = None,
     search_query: str | None = None,
     clarification_answer: str | None = None,
+    memory_context: str = "",
 ) -> dict[str, Any]:
     effective = question
     if clarification_answer:
@@ -53,8 +54,11 @@ def plan(
         }
     if llm is None or not getattr(llm, "available", False):
         raise PlannerError("需要 DEEPSEEK_API_KEY，或给 --en-query 指定英文检索词")
+    system = PLANNER_SYSTEM
+    if memory_context.strip():
+        system += "\n\nRelevant long-term memory (follow preferences and corrections):\n" + memory_context
     messages = [
-        {"role": "system", "content": PLANNER_SYSTEM},
+        {"role": "system", "content": system},
         {
             "role": "user",
             "content": (
@@ -94,6 +98,7 @@ def plan_followup(
     previous_queries: list[str],
     *,
     llm: Any = None,
+    memory_context: str = "",
 ) -> list[str]:
     if not missing:
         return []
@@ -101,8 +106,11 @@ def plan_followup(
         # Deterministic fallback: reuse the missing points as queries. They may
         # be Chinese, in which case retrieval will simply return few candidates.
         return missing[:2]
+    system = FOLLOWUP_SYSTEM
+    if memory_context.strip():
+        system += "\n\nRelevant long-term memory:\n" + memory_context
     messages = [
-        {"role": "system", "content": FOLLOWUP_SYSTEM},
+        {"role": "system", "content": system},
         {
             "role": "user",
             "content": (
