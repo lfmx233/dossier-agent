@@ -161,6 +161,10 @@ def render_markdown(
 
     lines += ["", "## 与 B1 / B2 的差值", ""]
     lines += _delta_table(configs)
+    lines += [
+        "",
+        "注：B1 的引用只做字面核验，B2 做字面加语义核验；引用支撑率差值不可直接比较。",
+    ]
     lines += ["", "## 分类", ""]
     lines += _type_table(configs)
     lines += ["", f"## 失败案例（优先 B2，最多 {max_failures} 条）", ""]
@@ -173,6 +177,7 @@ def render_markdown(
         "",
         "- 正确率是固定 rubric judge 的 0/1/2 分均值；不是人工事实核查。",
         "- 引用支撑率只统计 status=supported 的引用；weak 是仅通过字面核验、未通过语义核验的引用。",
+        "- 引用状态来自 claim 级判定，再复制给该 claim 的每条引用；一条 claim 附多条 quote 时，不能据此判断每条 quote 都独立支持。",
         "- 无答案拒答率的分母是 5 道 no_answer 题；歧义澄清率的分母是 4 道 ambiguous 题。",
         "- p50/p95 是 Agent/基线的答题墙钟，不含 judge 调用；judge 成本单列。",
         "- 30 题样本小，配置间差值只描述这批题，不构成统计显著性结论。",
@@ -195,7 +200,8 @@ def _conclusions(configs: dict[str, Any]) -> list[str]:
         c2 = b2["citations"]["rate"]
         if c1 is not None and c2 is not None:
             out.append(
-                f"B2 引用支撑率 {c2:.1%}，B1 {c1:.1%}，差值 {(c2 - c1) * 100:+.1f} 个百分点。"
+                f"B2 引用支撑率 {c2:.1%}，B1 {c1:.1%}，差值 {(c2 - c1) * 100:+.1f} 个百分点；"
+                "B1 只做字面核验，B2 做字面加语义核验，两者口径不同，不能直接比较。"
             )
     for name in ("a1", "a2", "a3"):
         item = configs.get(name)

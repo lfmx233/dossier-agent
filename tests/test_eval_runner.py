@@ -50,6 +50,13 @@ class FakeClient:
     def _payload(self, messages):
         system = messages[0]["content"]
         user = messages[-1]["content"]
+        if "You plan evidence-first research" in system:
+            return {
+                "sub_questions": ["LangGraph 把检查点存在哪里？"],
+                "search_queries": ["checkpoints sqlite"],
+                "clarification_needed": "checkpoint 指什么" in user,
+                "clarification_question": "你问的是 LangGraph 还是 Temporal？",
+            }
         if "strict grader" in system:
             qtype = user.split("Question type: ", 1)[1].split(chr(10), 1)[0].strip()
             return {
@@ -136,9 +143,10 @@ def test_run_eval_writes_rows_for_three_configs(tmp_path):
     assert all(row["run_id"] for row in b2)
     b2_ok = [row for row in b2 if row["question_id"] == "q-ok"]
     assert b2_ok and b2_ok[0]["cost"]["calls"] >= 1
-    # The no-answer question is refused before any paid call, so zero is correct.
+    # The planner runs before retrieval; the no-answer question pays for that
+    # one call, then refuses without drafting.
     b2_no_answer = [row for row in b2 if row["question_id"] == "q-na"][0]
-    assert b2_no_answer["cost"]["calls"] == 0
+    assert b2_no_answer["cost"]["calls"] == 1
 
     report = aggregate(rows, [OK_Q, NA_Q, AM_Q], ["b0", "b1", "b2"])
     assert report["configs"]["b2"]["score_mean"] == 2.0

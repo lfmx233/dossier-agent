@@ -49,10 +49,12 @@ class AgentRunner:
         verify_semantics: bool = True,
         write_memory: bool = True,
         use_memory: bool = True,
+        plan_with_query: bool = False,
     ) -> None:
         self.db_path = db_path or get_settings().db_path
         self.client = client if client is not None else LLMClient()
         self.search_query = search_query
+        self.plan_with_query = plan_with_query
         self.use_rerank = use_rerank
         self.budget_usd = budget_usd
         self.max_calls = max_calls
@@ -204,6 +206,7 @@ class AgentRunner:
             {
                 "question": state.question,
                 "search_query": self.search_query,
+                "plan_with_query": self.plan_with_query,
                 "clarification_answer": state.clarification_answer,
                 "memory_ids": state.memory_ids,
             },
@@ -213,6 +216,7 @@ class AgentRunner:
                 search_query=self.search_query,
                 clarification_answer=state.clarification_answer or None,
                 memory_context=state.memory_context,
+                force_plan=self.plan_with_query,
             ),
         ).output
         self._emit_step(ctx, "plan")
@@ -234,7 +238,12 @@ class AgentRunner:
                 "mode": "clarify",
                 "answer": state.clarification_question,
                 "question": state.question,
+                "citations": [],
+                "claims": [],
                 "warnings": [],
+                "cost": ctx.usage(),
+                "budget": ctx.budget.as_dict(),
+                "trace": ctx.step_rows(),
             }
             ctx.set_answer(state.answer)
             ctx.save(status="awaiting_input")

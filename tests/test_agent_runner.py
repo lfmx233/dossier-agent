@@ -100,6 +100,38 @@ class NoKeyLLM:
     available = False
 
 
+class PlanOnlyLLM:
+    available = True
+
+    def __init__(self):
+        self.calls = 0
+
+    def chat_json(self, messages, **kwargs):
+        self.calls += 1
+        return (
+            {
+                "sub_questions": ["LangGraph 的检查点存在哪里？"],
+                "search_queries": ["model generated query"],
+                "clarification_needed": True,
+                "clarification_question": "你问的是 LangGraph 还是 Temporal？",
+            },
+            None,
+        )
+
+
+def test_force_plan_keeps_fixed_query_and_can_clarify():
+    llm = PlanOnlyLLM()
+    result = planner.plan(
+        "checkpoint 存在哪里？",
+        llm=llm,
+        search_query="checkpoint persistence",
+        force_plan=True,
+    )
+    assert llm.calls == 1
+    assert result["search_queries"] == ["checkpoint persistence"]
+    assert result["clarification_needed"] is True
+
+
 def test_agent_returns_supported_claim(tmp_path):
     fake = FakeAgentLLM()
     result = AgentRunner(
@@ -167,6 +199,7 @@ def test_clarification_then_resume(tmp_path):
     first = runner.start("状态怎么保存？")
     assert first["mode"] == "clarify"
     assert "LangGraph" in first["answer"]
+    assert first["cost"]["calls"] == 1
     run_id = first["run_id"]
     conn = store.connect(runner.db_path)
     assert get_run(conn, run_id)["status"] == "awaiting_input"

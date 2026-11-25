@@ -127,6 +127,7 @@ def _run_one(
                 db_path=db_path,
                 client=client,
                 search_query=question.get("en_query") or None,
+                plan_with_query=True,
                 use_rerank=options.pop("use_rerank", True),
                 verify_semantics=options.pop("verify_semantics", True),
                 write_memory=False,

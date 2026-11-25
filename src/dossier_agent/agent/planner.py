@@ -1,9 +1,9 @@
 """Turn a Chinese question into sub-questions and English search queries.
 
 The planner is the only place that decides whether a question needs a
-clarification. When an English query is supplied (CLI --en-query, tests),
-the deterministic path skips the model entirely so W2 can be exercised
-without an API key.
+clarification. A supplied English query normally skips the model (CLI
+--en-query, deterministic tests). Evaluation sets force_plan=True so the
+same fixed query is used while the model still plans and can clarify.
 """
 
 from __future__ import annotations
@@ -12,14 +12,21 @@ from typing import Any
 
 from ..llm.client import LLMError
 
-PLANNER_SYSTEM = """You plan evidence-first research over English technical documentation.
+PLANNER_SYSTEM = """You plan evidence-first research over a fixed English corpus:
+LangGraph docs (Python and JS SDKs), Temporal Python docs, and the Llama 3 paper.
 Return one JSON object and nothing else.
 Keys:
 - sub_questions: 1-5 short Chinese questions that together answer the user.
 - search_queries: 1-5 English keyword queries for BM25. Keep product names exact.
-- clarification_needed: true only when the question has an unresolved pronoun, an
-  ambiguous product, or a scope too broad to search. Do not ask for permission.
+- clarification_needed: true only when the question cannot be answered without
+  knowing which named product, SDK, language, or version the user means. Ask when
+  an unresolved pronoun has no antecedent in the question, or a term has different
+  definitions across the corpus (across products, or across Python/JS SDKs). Do not
+  ask when the question names the systems being compared, or uses 两者/二者 to refer
+  to them. Do not ask for permission.
 - clarification_question: one concrete Chinese question when clarification_needed.
+  Name the 2-3 plausible interpretations that exist in this corpus, not generic
+  unrelated products: say which product, which language SDK, or which backend.
 If the user already supplied a clarification, set clarification_needed to false.
 Never invent facts. Never answer the question here."""
 
@@ -40,11 +47,12 @@ def plan(
     search_query: str | None = None,
     clarification_answer: str | None = None,
     memory_context: str = "",
+    force_plan: bool = False,
 ) -> dict[str, Any]:
     effective = question
     if clarification_answer:
         effective = f"{question}\n用户补充说明：{clarification_answer}"
-    if search_query:
+    if search_query and not force_plan:
         return {
             "sub_questions": [effective],
             "search_queries": [search_query],
@@ -53,6 +61,14 @@ def plan(
             "used_llm": False,
         }
     if llm is None or not getattr(llm, "available", False):
+        if search_query:
+            return {
+                "sub_questions": [effective],
+                "search_queries": [search_query],
+                "clarification_needed": False,
+                "clarification_question": "",
+                "used_llm": False,
+            }
         raise PlannerError("需要 DEEPSEEK_API_KEY，或给 --en-query 指定英文检索词")
     system = PLANNER_SYSTEM
     if memory_context.strip():
@@ -77,9 +93,16 @@ def plan(
     search_queries = _strings(data.get("search_queries"))[:5]
     if not sub_questions:
         sub_questions = [effective]
+    if search_query:
+        # Evaluation supplies a fixed English query so every configuration
+        # retrieves the same way; the model still plans and can ask to clarify.
+        search_queries = [search_query]
     if not search_queries:
-        search_queries = [search_query or question]
+        search_queries = [question]
     needed = bool(data.get("clarification_needed")) and not clarification_answer
+    # 两者/二者 already names its antecedent in a comparison question.
+    if "两者" in question or "二者" in question:
+        needed = False
     clarify = str(data.get("clarification_question") or "").strip()
     if needed and not clarify:
         needed = False
