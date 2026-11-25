@@ -12,7 +12,7 @@ import json
 import sys
 from collections import Counter
 
-from .config import get_settings
+from .config import PROJECT_ROOT, get_settings
 
 
 def cmd_corpus_fetch(args: argparse.Namespace) -> int:
@@ -48,6 +48,8 @@ def cmd_corpus_build(args: argparse.Namespace) -> int:
 
 
 def cmd_corpus_stats(args: argparse.Namespace) -> int:
+    from datetime import datetime
+
     from .corpus.chunk import load_chunks
 
     settings = get_settings()
@@ -58,18 +60,31 @@ def cmd_corpus_stats(args: argparse.Namespace) -> int:
     by_source = Counter(c["source_id"] for c in chunks)
     chars = sum(c["chars"] for c in chunks)
     pages = sum(1 for c in chunks if c.get("page"))
+    docs = [json.loads(line) for line in settings.docs_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    files = [json.loads(line) for line in settings.files_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     payload = {
+        "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "files": len(files),
+        "bytes": sum(int(item.get("bytes") or 0) for item in files),
+        "documents": len(docs),
+        "document_chars": sum(len(item.get("text") or "") for item in docs),
         "chunks": len(chunks),
-        "chars": chars,
+        "chunk_chars": chars,
+        "avg_chunk_chars": round(chars / len(chunks), 1) if chunks else 0,
         "tokens_est": sum(c["tokens_est"] for c in chunks),
         "pdf_chunks": pages,
         "by_source": dict(sorted(by_source.items())),
     }
+    if args.write:
+        out = PROJECT_ROOT / "eval" / "corpus_stats.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"wrote {out}")
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
         print(f"chunks      {payload['chunks']:,}")
-        print(f"chars       {payload['chars']:,}")
+        print(f"chars       {payload['chunk_chars']:,}")
         print(f"tokens est  {payload['tokens_est']:,}")
         print(f"pdf chunks  {payload['pdf_chunks']:,}")
         for name, count in payload["by_source"].items():
@@ -124,6 +139,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     stats = corpus_sub.add_parser("stats", help="show chunk counts")
     stats.add_argument("--json", action="store_true")
+    stats.add_argument("--write", action="store_true", help="write eval/corpus_stats.json")
     stats.set_defaults(func=cmd_corpus_stats)
 
     index = sub.add_parser("index", help="SQLite FTS5 index")

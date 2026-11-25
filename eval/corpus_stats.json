@@ -1,0 +1,17 @@
+{
+  "generated_at": "2026-11-25T18:42:05+08:00",
+  "files": 228,
+  "bytes": 12619617,
+  "documents": 228,
+  "document_chars": 2679389,
+  "chunks": 2726,
+  "chunk_chars": 2687669,
+  "avg_chunk_chars": 985.9,
+  "tokens_est": 670883,
+  "pdf_chunks": 188,
+  "by_source": {
+    "langgraph-docs": 808,
+    "llama3-paper": 188,
+    "temporal-docs": 1730
+  }
+}

@@ -210,15 +210,17 @@ PyMuPDF 逐页抽文本，保留页码。表格用 `page.find_tables()` 抽成 M
 
 ### 8.3 分块
 
-- 先按标题层级切：H1/H2 成节，H3 以下并在父节里。
-- 单节超过 800 token 时按段落再切，目标 500 token，重叠 80 token。
-- 单节小于 80 token 且父节存在时并入父节，避免碎片。
-- chunk_id = sha1(doc_id + heading_path + start_char)[:16]，可重建、稳定。
-- 元数据：doc_id、page（PDF）、heading_path（如 `langgraph/checkpointers > Durability modes`）、char 区间。
+- 按标题层级切：维护 H1–H4 栈，H4 以下的标题并入父节。
+- 单节超过 2,400 字符按句界再切，重叠 240 字符；小于 360 字符且父节存在时并入父节。
+- 不足 40 字符的文档在索引阶段过滤（重定向页、空页）。
+- chunk_id = `{stem}-{sha1(doc_id)[:6]}-{ordinal:03d}`，同一份语料重跑稳定。
+- 元数据：doc_id、source_id、path、page（PDF）、heading、ordinal、chars、tokens_est。
 
 ### 8.4 语料统计（W0 回填）
 
-解析脚本输出：文件数、字符数、chunk 数、token 估算、空 chunk 数、解析 warning 数。写进 `eval/corpus_stats.json`。
+W0 实际（2026-11-25，`dossier corpus stats --write`）：228 个文件 / 12,619,617 字节；解析出 228 篇文档 / 2,679,389 字符；切成 2,726 个 chunk / 2,687,669 字符 / 平均 985.9 字符 / 670,883 token（估算）；PDF chunk 188 个；按来源 LangGraph 808、Temporal 1,730、论文 188。结果写入 `eval/corpus_stats.json`。
+
+chunk 数比原估的 1,600–1,900 高 43%，原因是按 section 切块且小节点也单独成块，详见 [W0.md](W0.md)。
 
 ## 9. 检索
 
@@ -243,7 +245,7 @@ PyMuPDF 逐页抽文本，保留页码。表格用 `page.find_tables()` 抽成 M
 | 通道 | 索引 | 查询 | top-k |
 | --- | --- | --- | --- |
 | A 正文 | chunks_fts.text | search_queries | 40 |
-| B 标题 | headings_fts.heading_path | search_queries | 20 |
+| B 标题 | headings_fts.heading_path | search_queries | W0 实测只做加分，不占候选位 |
 | C 向量（可选） | chunks.embedding | 英文 query embedding | 40 |
 
 通道 C 默认关闭。开启条件：`DOSSIER_EMBED_BACKEND=ollama` 且探活成功。embedding 用 `nomic-embed-text`（768 维），存 float32 blob，numpy 算余弦。探活失败记 warning 并降级到 A+B，不阻塞。
