@@ -14,8 +14,9 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Sequence
+from typing import Any
 
 MIN_QUOTE_CHARS = 20
 _WS_RE = re.compile(r"\s+")
@@ -154,6 +155,113 @@ def best_quote(text: str, query: str, max_chars: int = 260) -> str:
                 break
         quote = _trim_window(quote, start, max_chars)
     return quote
+
+
+_MAX_QUOTE_CONTEXT = 900
+_BLOCK_SEP_RE = re.compile(r"\n[ \t]*\n")
+
+
+def _blocks(text: str) -> list[tuple[int, int]]:
+    """Return non-empty paragraph offsets, excluding separators."""
+    blocks: list[tuple[int, int]] = []
+    position = 0
+    for match in _BLOCK_SEP_RE.finditer(text):
+        if match.start() > position:
+            blocks.append((position, match.start()))
+        position = match.end()
+    if position < len(text):
+        blocks.append((position, len(text)))
+    return blocks
+
+
+def _block_at(blocks: Sequence[tuple[int, int]], offset: int) -> int:
+    for index, (start, end) in enumerate(blocks):
+        if start <= offset < end:
+            return index
+    return max(0, len(blocks) - 1)
+
+
+def _is_code_block(text: str, bounds: tuple[int, int]) -> bool:
+    block = text[bounds[0] : bounds[1]].lstrip()
+    return block.startswith((chr(96) * 3, "~~~"))
+
+
+def _window_around(
+    text: str,
+    quote_start: int,
+    quote_end: int,
+    *,
+    left_bound: int,
+    right_bound: int,
+    max_chars: int,
+) -> str:
+    """Take up to max_chars around the quote, preferring complete words."""
+    if quote_end - quote_start >= max_chars:
+        return text[quote_start:quote_end][:max_chars].strip()
+    budget = max_chars - (quote_end - quote_start)
+    left = min(quote_start - left_bound, budget // 2)
+    right = min(right_bound - quote_end, budget - left)
+    if left + right < budget:
+        left = min(quote_start - left_bound, budget - right)
+    start = quote_start - left
+    end = quote_end + right
+    if start > left_bound:
+        space = text.rfind(" ", start, quote_start)
+        if space >= left_bound:
+            start = space + 1
+    if end < right_bound:
+        space = text.find(" ", end, right_bound)
+        if space != -1:
+            end = space
+    return text[start:end].strip()
+
+
+def expand_quote(text: str, quote: str, *, max_chars: int = _MAX_QUOTE_CONTEXT) -> str:
+    """Grow a quote to the paragraph that contains it, plus adjacent prose.
+
+    A model often quotes the one sentence that contains a number, leaving out
+    the subject, the list lead-in, or the consequence in the next paragraph.
+    The verifier then correctly marks the claim weak. This function returns a
+    longer exact substring of the same chunk: the containing paragraph, with
+    one neighbouring non-code paragraph on each side when it fits. It never
+    reconstructs text, so the literal check still applies unchanged.
+    """
+    if not quote:
+        return quote
+    quote_start = text.find(quote)
+    if quote_start < 0:
+        return quote
+    quote_end = quote_start + len(quote)
+    blocks = _blocks(text)
+    if not blocks:
+        return quote
+    first = _block_at(blocks, quote_start)
+    last = _block_at(blocks, max(quote_start, quote_end - 1))
+    left = blocks[first][0]
+    right = blocks[last][1]
+
+    previous = first - 1
+    while previous >= 0 and _is_code_block(text, blocks[previous]):
+        previous -= 1
+    if previous >= 0 and right - blocks[previous][0] <= max_chars:
+        left = blocks[previous][0]
+
+    following = last + 1
+    while following < len(blocks) and _is_code_block(text, blocks[following]):
+        following += 1
+    if following < len(blocks) and blocks[following][1] - left <= max_chars:
+        right = blocks[following][1]
+
+    if right - left <= max_chars:
+        return text[left:right].strip()
+    return _window_around(
+        text,
+        quote_start,
+        quote_end,
+        left_bound=left,
+        right_bound=right,
+        max_chars=max_chars,
+    )
 
 
 def source_label(chunk: dict[str, Any]) -> str:

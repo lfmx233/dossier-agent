@@ -4,7 +4,7 @@
 
 Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档共 227 篇，加一篇 92 页论文，采集 228 个文件，解析后合计约 268 万字符。你用中文提问，它拆解问题、检索、逐条核对证据，给出带页码和章节的引用。进程被杀掉可以续跑，预算花完会停。
 
-> 状态：W7 完成。W4 的 30 题真机主评测 B0 43.3%、B1 78.3%、B2 91.7%；W5 修掉四道失败题后，B2 30 题到 100.0%（60/60），但引用支撑率从 90.3% 降到 79.0%；W6 补表格列对齐后 B2 仍 100.0%，引用回到 84.7%，仍低于 W4 的 90.3%，这些数字要一起看。W7 给 SSE 事件加了递增 id 与 Last-Event-ID 重放，取消会关闭正在等待的 HTTP 客户端，不再等模型超时。界面在真实 Chrome 里点过提交、SSE、刷新、记忆、反馈与取消；换目录、非可编辑安装、无 Ollama 的便携链路跑通。主报告 [eval/report.md](eval/report.md)，W5 复测 [eval/report_w5.md](eval/report_w5.md)，W6 复测 [eval/report_w6.md](eval/report_w6.md)，消融 [eval/report_ablation.md](eval/report_ablation.md)，记录见 [docs/W7.md](docs/W7.md)、[docs/W6.md](docs/W6.md)、[docs/W5.md](docs/W5.md)、[docs/W4.md](docs/W4.md) 与 W0–W3 文档。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
+> 状态：W8 完成。W4 的 30 题真机主评测 B0 43.3%、B1 78.3%、B2 91.7%；W5 修掉四道失败题后，B2 30 题到 100.0%（60/60），但引用支撑率从 90.3% 降到 79.0%；W6 补表格列对齐后 B2 仍 100.0%，引用回到 84.7%，仍低于 W4 的 90.3%，这些数字要一起看。W7 给 SSE 事件加了递增 id 与 Last-Event-ID 重放，取消会关闭正在等待的 HTTP 客户端，不再等模型超时。W8 把 answerer 的 quote 扩到完整段落并收紧引用外限定词，B2 仍 100.0%，引用支撑率 84.7%→97.9%（139/142）；但引用总数从 203 降到 142，3 条 weak 仍在，不能当作同粒度改善。界面在真实 Chrome 里点过提交、SSE、刷新、记忆、反馈与取消；换目录、非可编辑安装、无 Ollama 的便携链路跑通。主报告 [eval/report.md](eval/report.md)，W5 复测 [eval/report_w5.md](eval/report_w5.md)，W6 复测 [eval/report_w6.md](eval/report_w6.md)，W8 复测 [eval/report_w8.md](eval/report_w8.md)，消融 [eval/report_ablation.md](eval/report_ablation.md)，记录见 [docs/W8.md](docs/W8.md)、[docs/W7.md](docs/W7.md)、[docs/W6.md](docs/W6.md)、[docs/W5.md](docs/W5.md)、[docs/W4.md](docs/W4.md) 与 W0–W3 文档。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
 
 ## 它要解决的三个问题
 
@@ -41,7 +41,7 @@ Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档
 
 ## 快速开始
 
-W7 完成后能跑通「中文问题 → 规划 → 检索 → 核验 → 回答/拒答」，kill 后 resume，以及 serve 起来的单页界面；前端已在真实 Chrome 里点过提交、SSE、刷新快照、记忆、反馈和取消，W7 补了断线重放与可中断的取消。30 题真机主评测、W5 四题修复复测、W6 表格核验复测与 a1/a2/a3 消融已完成，全量测试 109 passed；没有 `DEEPSEEK_API_KEY` 时，规划走确定性路径，重排降级为 RRF 顺序，核验只做字面检查，链路仍然可跑；`eval report` 会拒绝生成假报告。
+W8 完成后能跑通「中文问题 → 规划 → 检索 → 核验 → 回答/拒答」，kill 后 resume，以及 serve 起来的单页界面；前端已在真实 Chrome 里点过提交、SSE、刷新快照、记忆、反馈和取消，W7 补了断线重放与可中断的取消，W8 补了 quote 上下文扩展。30 题真机主评测、W5 四题修复复测、W6 表格核验复测、W8 引用复测与 a1/a2/a3 消融已完成，全量测试 115 passed；没有 `DEEPSEEK_API_KEY` 时，规划走确定性路径，重排降级为 RRF 顺序，核验只做字面检查，链路仍然可跑；`eval report` 会拒绝生成假报告。
 
 ```powershell
 python -m venv .venv
@@ -197,6 +197,19 @@ W7 不改检索和评测，只补运行时的两个缺口；因此没有新的 B
 
 限制：事件缓冲只在进程内存，进程重启后已结束的 run 只能拿 snapshot；snapshot 不含逐条 `llm`/`retrieved` 事件；没有用真实浏览器做断网重连，也没有在真实 DeepSeek 连接上复测取消。细节与限制见 [docs/W7.md](docs/W7.md)。
 
+### W8 引用上下文扩展复测
+
+W8 不改检索、状态机和核验阈值，只改 answerer 返回的 quote：`expand_quote` 把半句扩到所在段落，并在 900 字符预算内补前后各一个非代码段落；`_normalize` 用 chunk 正文做扩展；`ANSWER_SYSTEM` 禁止在 claim 里添加 quote 没有的限定词，数字必须写全。这样 verifier 看到的还是原文精确子串，字面检查没有放宽。
+
+30 题 B2 复测（[报告](eval/report_w8.md)，逐题 [rows_w8.jsonl](eval/results/rows_w8.jsonl)）：
+
+| 配置 | 正确率 | 引用支撑率 | 引用数 | 单题成本 | p50 / p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| W6 B2 | 100.0% | 84.7%（172/203） | 203 | $0.0029 | 9.2s / 16.7s |
+| W8 B2 | **100.0%** | **97.9%（139/142）** | 142 | $0.0024 | 7.9s / 12.6s |
+
+引用从 203 降到 142：扩展后的长 quote 常被多条 claim 共用，最终按 `(chunk_id, quote)` 去重合并；97.9% 与 84.7% 的分母不同，不能按“修好 58 条”讲。142 里仍有 3 条 weak：lg-01 的第三模式被 900 字符上限截掉、tp-01 的“只传标识符”和 na-01 的 exactly-once 标签原文没有。把上限试到 1200 能补 lg-01，但 30 题复测中 cx-08 从 2 掉到 1，已停止并回退，交付仍是 900 的完整运行。只跑了 B2，没有重跑 B0/B1/消融；单 judge、一次运行，不外推。全量测试 115 passed。
+
 ## 设计取舍
 
 ### 不用 LangGraph 起手
@@ -221,7 +234,7 @@ W7 不改检索和评测，只补运行时的两个缺口；因此没有新的 B
 
 DeepSeek 按 token 计价，单价随官方调价和时段变化，这里按每百万输入 $0.15、输出 $0.6 的保守档估算，实际以账单为准。
 
-一次问答通常 3–7 次调用；W4 的 30 题主评测 B2 单题 $0.0024，三套配置合计约 $0.102，四套消融约 $0.264；W5 的 B2 复测单题 $0.0027、30 题合计 $0.0807；W6 的 B2 复测单题 $0.0029、30 题合计 $0.0875。累计约 $0.534。预算上限按单题 $0.03 写死，超了就降级回答。
+一次问答通常 3–7 次调用；W4 的 30 题主评测 B2 单题 $0.0024，三套配置合计约 $0.102，四套消融约 $0.264；W5 的 B2 复测单题 $0.0027、30 题合计 $0.0807；W6 的 B2 复测单题 $0.0029、30 题合计 $0.0875；W8 的 B2 复测单题 $0.0024、30 题合计 $0.0724。累计约 $0.606。预算上限按单题 $0.03 写死，超了就降级回答。
 
 ## 目录
 
@@ -242,6 +255,7 @@ dossier-agent/
 │  ├─ W5.md                  # 四道失败题的根因修复与复测
 │  ├─ W6.md                  # 表格引用的列对齐修复与复测
 │  ├─ W7.md                  # SSE 断线重放与可中断取消
+│  ├─ W8.md                  # 引用上下文扩展与 B2 复测
 │  └─ assets/                # 真实浏览器截图
 ├─ eval/
 │  ├─ questions.jsonl        # 30 题，W0 产出
@@ -251,6 +265,7 @@ dossier-agent/
 │  ├─ report.md              # W4 主评测报告
 │  ├─ report_w5.md           # W5 四题修复后的 B2 复测
 │  ├─ report_w6.md           # W6 表格核验后的 B2 复测
+│  ├─ report_w8.md           # W8 引用扩展后的 B2 复测
 │  ├─ report_ablation.md     # 消融报告
 │  └─ results/               # 评测 JSONL，运行时生成
 ├─ src/dossier_agent/
@@ -282,6 +297,7 @@ dossier-agent/
 | W5 | 1 天 | 修 cx-07/cx-02/cx-06/cx-05，B2 复测 | ✅ 2026-11-26，B2 100.0%，引用 79.0%，见 [docs/W5.md](docs/W5.md)；tag v0.1.1 仅在本地 |
 | W6 | 1 天 | 修表格引用的列对齐，B2 复测 | ✅ 2026-11-27，B2 100.0%，引用 84.7%，表格 100%，见 [docs/W6.md](docs/W6.md)；tag v0.1.2 仅在本地 |
 | W7 | 1 天 | SSE 断线重放与取消中断 | ✅ 2026-11-27，109 tests，真实 SSE 重放与慢 HTTP 取消验证，见 [docs/W7.md](docs/W7.md)；tag v0.1.3 仅在本地 |
+| W8 | 1 天 | quote 上下文扩展与引用复测 | ✅ 2026-11-27，B2 100.0%，引用 97.9%，115 tests，见 [docs/W8.md](docs/W8.md)；tag v0.1.4 仅在本地 |
 
 ## 不做
 

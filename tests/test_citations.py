@@ -1,7 +1,8 @@
 from dossier_agent.citations import (
-    bind_claims,
     best_quote,
+    bind_claims,
     check_citation,
+    expand_quote,
     extractive_answer,
     is_literal,
     normalize_text,
@@ -88,6 +89,52 @@ def test_extractive_answer_cites_only_evidence_chunks():
     for citation in result["citations"]:
         source = chunk if citation["chunk_id"] == "c1" else other
         assert citation["quote"] in source["text"]
+
+
+def test_expand_quote_includes_platform_marker():
+    text = (
+        "The Python default is 25 super-steps.\n\n"
+        ":::js\nThe JavaScript default is 25 super-steps.\n:::"
+    )
+    quote = "The JavaScript default is 25 super-steps."
+    expanded = expand_quote(text, quote)
+    assert ":::js" in expanded
+    assert quote in expanded
+    assert expanded in text
+
+
+def test_expand_quote_includes_list_lead_in():
+    text = (
+        "The Workflow Execution is terminated when the Event History:\n\n"
+        "- exceeds 51,200 Events.\n- contains more than 2,000 Updates."
+    )
+    quote = "- exceeds 51,200 Events."
+    expanded = expand_quote(text, quote)
+    assert "terminated when the Event History" in expanded
+    assert quote in expanded
+
+
+def test_expand_quote_crosses_code_block_to_consequence():
+    text = (
+        "A retry re-runs the entire node function from the start.\n\n"
+        "~~~python\nretry()\n~~~\n\n"
+        "Application code must make those effects idempotent."
+    )
+    quote = "A retry re-runs the entire node function from the start."
+    expanded = expand_quote(text, quote)
+    assert "idempotent" in expanded
+    assert quote in expanded
+
+
+def test_expand_quote_returns_unknown_quote_unchanged():
+    assert expand_quote("Some source text.", "not in the source") == "not in the source"
+
+
+def test_expand_quote_respects_max_chars():
+    text = ("alpha " * 200) + "THE QUOTE" + (" omega" * 200)
+    expanded = expand_quote(text, "THE QUOTE", max_chars=80)
+    assert "THE QUOTE" in expanded
+    assert len(expanded) <= 80
 
 
 def test_extractive_answer_without_chunks_refuses():

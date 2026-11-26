@@ -7,9 +7,10 @@ answer is rendered.
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
-from ..citations import extractive_answer, source_label
+from ..citations import expand_quote, extractive_answer, source_label
 from ..llm.client import LLMError
 
 ANSWER_SYSTEM = """You answer questions about English technical documentation in Chinese.
@@ -30,6 +31,10 @@ Rules:
 - One claim states exactly one fact. Do not combine two products, two mechanisms, or two numbers in one claim; split it instead.
 - quote must be copied character-for-character from that chunk, at least 20 chars.
 - A quote must support the whole claim by itself. If a claim needs two separate passages, split the claim into two; never use two quotes that only support different halves of one claim.
+- Quote the full sentence or list lead-in needed to read the claim, not just the number or clause. If the fact depends on a platform section, include its marker; if it depends on a consequence, include the sentence that states the consequence.
+- Do not add qualifiers the quote does not contain: "default", "terminated", "same as Python/JS", "the page says", or "side effects must be idempotent". Quote a longer span that contains the qualifier, or drop the qualifier.
+- Do not make the claim about what a page, section, or another SDK says. State the fact itself.
+- State a numeric total exactly as the source composes it; do not drop an additive part (for example, 100K plus 28K must not become 100K alone).
 - The answer may synthesise, but claims must stay atomic. Prefer more small claims over one compound claim.
 - covers lists the sub-question indexes the claim answers (0-based).
 - If the question compares two products, answer each product from that product's own documentation. A page whose title or heading names an "integration" describes the bridge between products, not either product's native mechanism; use it only as a supplement.
@@ -119,6 +124,10 @@ def _normalize(
     if not isinstance(data, dict):
         raise LLMError("回答模型没有返回 JSON 对象")
     answer = str(data.get("answer") or "").strip()
+    evidence = {
+        str(chunk.get("chunk_id") or ""): str(chunk.get("text") or "")
+        for chunk in context_chunks
+    }
     claims: list[dict[str, Any]] = []
     raw_claims = data.get("claims")
     if isinstance(raw_claims, list):
@@ -133,6 +142,10 @@ def _normalize(
                 chunk_id = str(citation.get("chunk_id") or "").strip()
                 quote = str(citation.get("quote") or "").strip()
                 if chunk_id and quote:
+                    # Read the claim against the paragraph, not the fragment the
+                    # model happened to copy: a bare number or bullet often
+                    # loses its subject, platform marker or consequence.
+                    quote = expand_quote(evidence.get(chunk_id, ""), quote).strip()
                     citations.append({"chunk_id": chunk_id, "quote": quote})
             if not text or not citations:
                 continue

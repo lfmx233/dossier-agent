@@ -43,12 +43,56 @@ class _EmptyJSON:
         return {"answer": "", "claims": [], "missing": []}, {}
 
 
+QUOTE_CHUNK = {
+    **CHUNK,
+    "text": (
+        "The Python default is 25 super-steps.\n\n"
+        ":::js\nThe JavaScript default is 25 super-steps.\n:::"
+    ),
+}
+
+
+class _QuoteJSON:
+    available = True
+    config = _Config()
+
+    def chat_json(self, messages, **kwargs):
+        return {
+            "answer": "JavaScript 的默认值是 25 个 super-step。",
+            "claims": [
+                {
+                    "text": "JavaScript 的默认值是 25 个 super-step。",
+                    "covers": [0],
+                    "citations": [
+                        {
+                            "chunk_id": "c-000",
+                            "quote": "The JavaScript default is 25 super-steps.",
+                        }
+                    ],
+                }
+            ],
+            "missing": [],
+        }, {}
+
+
 def test_answer_prompt_requires_atomic_claims():
     prompt = answerer.ANSWER_SYSTEM.lower()
     assert "one claim states exactly one fact" in prompt
     assert "support the whole claim by itself" in prompt
+    assert "full sentence" in prompt
+    assert "numeric total" in prompt
     assert "own documentation" in prompt
     assert "integration" in prompt
+
+
+def test_normalize_expands_quote_to_include_platform_marker():
+    result = answerer.draft("What is the default?", ["default?"], [QUOTE_CHUNK], llm=_QuoteJSON())
+
+    assert result["mode"] == "agent"
+    quote = result["claims"][0]["citations"][0]["quote"]
+    assert ":::js" in quote
+    assert "The JavaScript default is 25 super-steps." in quote
+    assert quote in QUOTE_CHUNK["text"]
 
 
 def test_unparseable_answer_json_falls_back_to_extractive():
