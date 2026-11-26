@@ -7,6 +7,7 @@ and model calls are keyed by request hash so they are not paid twice.
 
 from __future__ import annotations
 
+import copy
 import sqlite3
 from pathlib import Path
 from typing import Any, Callable
@@ -385,14 +386,9 @@ class AgentRunner:
             passed=bool(verification.get("passed")),
             semantic_checked=bool(verification.get("semantic_checked")),
         )
+        _remember_best(state)
         if verification.get("passed"):
             state.phase = "ANSWER"
-        elif int(verification.get("supported") or 0) > 0 and state.round_no >= MAX_ROUNDS:
-            state.phase = "ANSWER"
-            state.warnings = _union(
-                state.warnings,
-                ["第二轮后仍有结论未通过核验，下面只展示已支持的结论并标注存疑项"],
-            )
         elif state.round_no < MAX_ROUNDS:
             follow = ctx.step(
                 f"followup_r{state.round_no}",
@@ -414,6 +410,23 @@ class AgentRunner:
             state.claims = []
             state.draft = {}
             state.phase = "RETRIEVE"
+        elif state.best_round:
+            fallback = state.best_round < state.round_no
+            _restore_best(state)
+            if fallback:
+                state.warnings = _union(
+                    state.warnings,
+                    [
+                        f"第 {state.round_no} 轮没有产出比第 {state.best_round} 轮更好的结论，"
+                        f"下面改用第 {state.best_round} 轮已支持的结论并标注存疑项"
+                    ],
+                )
+            else:
+                state.warnings = _union(
+                    state.warnings,
+                    ["第二轮后仍有结论未通过核验，下面只展示已支持的结论并标注存疑项"],
+                )
+            state.phase = "ANSWER"
         else:
             state.phase = "REFUSE"
         ctx.save(status="running")
@@ -608,6 +621,35 @@ def resume(
         search_query=search_query,
         use_rerank=use_rerank,
     ).resume(run_id, answer=answer)
+
+
+def _verification_rank(verification: dict[str, Any]) -> tuple[int, float, float]:
+    return (
+        int(verification.get("supported") or 0),
+        float(verification.get("coverage") or 0),
+        float(verification.get("supported_ratio") or 0),
+    )
+
+
+def _remember_best(state: AgentState) -> None:
+    """Keep the strongest verified round across follow-up rounds."""
+    current = state.verification or {}
+    if int(current.get("supported") or 0) <= 0:
+        return
+    if state.best_round and _verification_rank(current) <= _verification_rank(
+        state.best_verification
+    ):
+        return
+    state.best_claims = copy.deepcopy(state.claims)
+    state.best_draft = copy.deepcopy(state.draft)
+    state.best_verification = copy.deepcopy(current)
+    state.best_round = state.round_no
+
+
+def _restore_best(state: AgentState) -> None:
+    state.claims = copy.deepcopy(state.best_claims)
+    state.draft = copy.deepcopy(state.best_draft)
+    state.verification = copy.deepcopy(state.best_verification)
 
 
 def _evidence(conn: sqlite3.Connection, context_ids: list[str]) -> dict[str, dict[str, Any]]:

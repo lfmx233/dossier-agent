@@ -1,6 +1,6 @@
 import json
 
-from dossier_agent.agent import planner, verifier
+from dossier_agent.agent import planner, runner as runner_module, verifier
 from dossier_agent.agent.runner import AgentRunner
 from dossier_agent.agent.state import get_run
 from dossier_agent.index import store
@@ -234,6 +234,121 @@ def test_budget_stop_returns_partial_evidence(tmp_path):
     assert result["mode"] == "budget_stop"
     assert result["budget_exhausted"] is True
     assert result["citations"]
+
+
+class FallbackLLM:
+    """Round 1: one supported and one unsupported claim. Round 2: empty draft."""
+
+    available = True
+
+    class Config:
+        model = "fake-model"
+
+    config = Config()
+
+    def __init__(self):
+        self.calls = 0
+        self.answer_calls = 0
+
+    def chat(self, messages, *, temperature=0.0, max_tokens=1024, json_mode=False):
+        self.calls += 1
+        system = messages[0]["content"]
+        if system == planner.PLANNER_SYSTEM:
+            payload = {
+                "sub_questions": ["LangGraph 如何保存和恢复状态？"],
+                "search_queries": ["LangGraph checkpoint persistence"],
+                "clarification_needed": False,
+                "clarification_question": "",
+            }
+        elif system == planner.FOLLOWUP_SYSTEM:
+            payload = {"search_queries": ["LangGraph checkpoint persistence"]}
+        elif system == verifier.VERIFY_SYSTEM:
+            payload = {
+                "verdicts": [
+                    {"id": 0, "verdict": "yes", "reason": "引用直接支持结论"},
+                    {"id": 1, "verdict": "no", "reason": "引用没有覆盖这条细节"},
+                ]
+            }
+        else:
+            self.answer_calls += 1
+            if self.answer_calls == 1:
+                payload = {
+                    "answer": "第一轮已经给出可核验的结论。",
+                    "claims": [
+                        {
+                            "text": "LangGraph 用 SQLite 保存检查点。",
+                            "covers": [0],
+                            "citations": [{"chunk_id": "c-000", "quote": CHUNK_TEXT}],
+                        },
+                        {
+                            "text": "LangGraph 还会把检查点写入一个未被引文覆盖的位置。",
+                            "covers": [0],
+                            "citations": [{"chunk_id": "c-000", "quote": CHUNK_TEXT}],
+                        },
+                    ],
+                    "missing": ["未覆盖的细节"],
+                }
+            else:
+                payload = {"answer": "", "claims": [], "missing": []}
+        return LLMResponse(
+            text=json.dumps(payload, ensure_ascii=False),
+            model="fake-model",
+            prompt_tokens=100,
+            completion_tokens=20,
+            latency_ms=3,
+        )
+
+
+def test_empty_followup_round_falls_back_to_supported_claims(tmp_path, monkeypatch):
+    fake = FallbackLLM()
+    drafts = 0
+
+    def fake_draft(*args, **kwargs):
+        nonlocal drafts
+        drafts += 1
+        if drafts == 1:
+            return {
+                "answer": "第一轮已经给出可核验的结论。",
+                "claims": [
+                    {
+                        "text": "LangGraph 用 SQLite 保存检查点。",
+                        "covers": [0],
+                        "citations": [{"chunk_id": "c-000", "quote": CHUNK_TEXT}],
+                    },
+                    {
+                        "text": "LangGraph 还会把检查点写入一个未被引文覆盖的位置。",
+                        "covers": [0],
+                        "citations": [{"chunk_id": "c-000", "quote": CHUNK_TEXT}],
+                    },
+                ],
+                "missing": ["未覆盖的细节"],
+                "mode": "agent",
+                "warnings": [],
+                "used_llm": True,
+            }
+        return {
+            "answer": "",
+            "claims": [],
+            "missing": [],
+            "mode": "agent",
+            "warnings": [],
+            "used_llm": True,
+        }
+
+    monkeypatch.setattr(runner_module.answerer, "draft", fake_draft)
+    result = AgentRunner(
+        db_path=_db(tmp_path),
+        client=fake,
+        search_query="LangGraph checkpoint persistence",
+        use_rerank=False,
+    ).start("LangGraph 如何保存和恢复状态？")
+    assert drafts == 2
+    assert result["mode"] == "agent"
+    assert [claim["text"] for claim in result["claims"]] == [
+        "LangGraph 用 SQLite 保存检查点。"
+    ]
+    assert result["claims"][0]["status"] == "supported"
+    assert any("改用第 1 轮" in warning for warning in result["warnings"])
 
 
 def test_resume_finished_run_is_idempotent(tmp_path):

@@ -13,7 +13,31 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 PACKAGE_DIR = Path(__file__).resolve().parent
-PROJECT_ROOT = PACKAGE_DIR.parents[1]
+
+
+def _resolve_project_root() -> Path:
+    """Locate the project root for both source and installed layouts.
+
+    In a source checkout the package sits at ``<root>/src/dossier_agent`` and
+    ``parents[1]`` is the project root.  A regular (non-editable) wheel puts the
+    package under ``<venv>/Lib/site-packages`` instead, so fall back to the
+    current directory when it looks like the project root.  The explicit
+    ``DOSSIER_PROJECT_ROOT`` override is useful for launchers that run from a
+    different directory.
+    """
+    override = os.getenv("DOSSIER_PROJECT_ROOT")
+    if override:
+        return Path(override).expanduser().resolve()
+    candidate = PACKAGE_DIR.parents[1]
+    if (candidate / "pyproject.toml").exists():
+        return candidate
+    cwd = Path.cwd()
+    if (cwd / "pyproject.toml").exists():
+        return cwd
+    return candidate
+
+
+PROJECT_ROOT = _resolve_project_root()
 MANIFEST_PATH = PROJECT_ROOT / "corpus" / "manifest.json"
 
 load_dotenv(PROJECT_ROOT / ".env")

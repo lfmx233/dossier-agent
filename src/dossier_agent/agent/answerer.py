@@ -27,7 +27,10 @@ Use only the supplied evidence. Return one JSON object:
 }
 Rules:
 - Every claim needs at least one citation.
+- One claim states exactly one fact. Do not combine two products, two mechanisms, or two numbers in one claim; split it instead.
 - quote must be copied character-for-character from that chunk, at least 20 chars.
+- A quote must support the whole claim by itself. If a claim needs two separate passages, split the claim into two; never use two quotes that only support different halves of one claim.
+- The answer may synthesise, but claims must stay atomic. Prefer more small claims over one compound claim.
 - covers lists the sub-question indexes the claim answers (0-based).
 - If evidence is insufficient, return fewer claims and list the gap in missing.
 - Do not invent chunk ids, numbers, or quotes."""
@@ -55,7 +58,9 @@ def draft(
                 max_tokens=1600,
             )
             return _normalize(data, sub_questions, context_chunks, warnings)
-        except LLMError as exc:
+        except (LLMError, ValueError) as exc:
+            # ValueError means chat_json found no parseable object at all; it
+            # must not turn a retrieval run into a failed run.
             warnings = list(warnings) + [f"回答模型调用失败，降级为原文摘录：{exc}"]
     result = extractive_answer(question, context_chunks, warnings=warnings)
     claims = [

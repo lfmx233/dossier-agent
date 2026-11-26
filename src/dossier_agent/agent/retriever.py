@@ -31,7 +31,20 @@ def gather(
     rerank_info: dict[str, Any] = {"used_llm": False, "reasons": []}
     selected_ids: list[str] = []
     if candidates and round_no == 1 and use_rerank and llm is not None and getattr(llm, "available", False):
-        result = rerank(" ".join(queries), candidates, top_k=top_k, client=llm)
+        # store.retrieve returns rank and BM25 only. The reranker needs the
+        # snippet text, so hydrate a throwaway copy; the stored candidate list
+        # stays small enough for step_json.
+        hydrated = store.get_chunks(conn, [str(row["chunk_id"]) for row in candidates])
+        to_rank = [
+            {
+                **row,
+                "title": hydrated.get(str(row["chunk_id"]), {}).get("title") or "",
+                "heading": hydrated.get(str(row["chunk_id"]), {}).get("heading") or "",
+                "text": hydrated.get(str(row["chunk_id"]), {}).get("text") or "",
+            }
+            for row in candidates
+        ]
+        result = rerank(" ".join(queries), to_rank, top_k=top_k, client=llm)
         selected_ids = [chunk_id for chunk_id in result.chunk_ids if chunk_id]
         rerank_info = {
             "used_llm": result.used_llm,

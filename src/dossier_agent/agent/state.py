@@ -132,6 +132,12 @@ class AgentState:
     missing: list[str] = field(default_factory=list)
     draft: dict[str, Any] = field(default_factory=dict)
     verification: dict[str, Any] = field(default_factory=dict)
+    # The best verified round survives follow-up rounds. A later round that
+    # retrieves nothing must not erase an earlier round that had support.
+    best_claims: list[dict[str, Any]] = field(default_factory=list)
+    best_draft: dict[str, Any] = field(default_factory=dict)
+    best_verification: dict[str, Any] = field(default_factory=dict)
+    best_round: int = 0
     answer: dict[str, Any] | None = None
     warnings: list[str] = field(default_factory=list)
     clarification_needed: bool = False
