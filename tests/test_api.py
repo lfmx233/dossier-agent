@@ -1,13 +1,14 @@
 import json
+import threading
 import time
 from datetime import datetime, timezone
 
 from fastapi.testclient import TestClient
 
 from dossier_agent.agent import planner
-from dossier_agent.api.server import create_app
+from dossier_agent.api.server import RunSession, create_app
 from dossier_agent.index import store
-from dossier_agent.llm.client import LLMResponse
+from dossier_agent.llm.client import LLMError, LLMResponse
 
 CHUNK_TEXT = (
     "LangGraph stores checkpoints in SQLite and resumes a run from the latest checkpoint. "
@@ -25,6 +26,25 @@ class NoKeyLLM:
 
     def chat(self, messages, **kwargs):
         raise AssertionError("no LLM call expected without a key")
+
+
+class BlockingLLM(NoKeyLLM):
+    """Wait inside chat until close() is called, like a slow HTTP read."""
+
+    available = True
+
+    def __init__(self):
+        self.started = threading.Event()
+        self.closed = threading.Event()
+
+    def chat(self, messages, *, temperature=0.0, max_tokens=1024, json_mode=False):
+        self.started.set()
+        if not self.closed.wait(10):
+            raise AssertionError("test client was not closed")
+        raise LLMError("client closed during request")
+
+    def close(self):
+        self.closed.set()
 
 
 class SlowPlannerLLM(NoKeyLLM):
@@ -219,3 +239,95 @@ def test_active_run_rejects_concurrent_resume(tmp_path):
         assert row["status"] == "cancelled"
     finally:
         client.post("/api/runs/" + run_id + "/cancel")
+
+def test_run_session_replays_events_after_last_id():
+    session = RunSession("run-replay")
+    session.publish({"type": "one"})
+    session.publish({"type": "two"})
+    session.publish({"type": "three"})
+
+    replay, sink, closed, truncated = session.subscribe(1)
+    assert [item["seq"] for item in replay] == [2, 3]
+    assert sink is not None
+    assert closed is False
+    assert truncated is False
+
+    session.publish({"type": "four"})
+    assert sink.get(timeout=1)["type"] == "four"
+    session.close()
+    assert sink.get(timeout=1) is None
+
+
+def test_run_session_sequence_stays_unique_under_concurrent_publish():
+    session = RunSession("run-concurrent")
+
+    def worker(worker_id: int) -> None:
+        for index in range(100):
+            session.publish({"type": "tick", "worker": worker_id, "index": index})
+
+    threads = [threading.Thread(target=worker, args=(worker_id,)) for worker_id in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    seqs = [item["seq"] for item in session.events]
+    assert len(seqs) == 400
+    assert sorted(seqs) == list(range(1, 401))
+
+
+def test_run_session_truncated_replay_asks_for_snapshot():
+    session = RunSession("run-truncated")
+    for index in range(2001):
+        session.publish({"type": "tick", "index": index})
+
+    replay, sink, closed, truncated = session.subscribe(1)
+    assert truncated is True
+    assert replay == []
+    assert sink is not None
+    assert closed is False
+    session.close()
+
+
+def test_sse_replays_events_after_last_event_id(tmp_path):
+    client, _ = _make_app(tmp_path)
+    run_id = _start(client)
+    assert _wait(client, run_id)["status"] == "done"
+
+    response = client.get(
+        "/api/runs/" + run_id + "/events",
+        headers={"Last-Event-ID": "1"},
+    )
+    assert response.status_code == 200
+    assert "event: snapshot" not in response.text
+    assert "id: 2" in response.text
+    assert "event: final" in response.text
+
+
+def test_sse_invalid_last_event_id_falls_back_to_snapshot(tmp_path):
+    client, _ = _make_app(tmp_path)
+    run_id = _start(client)
+    _wait(client, run_id)
+
+    response = client.get(
+        "/api/runs/" + run_id + "/events",
+        headers={"Last-Event-ID": "not-a-number"},
+    )
+    assert response.status_code == 200
+    assert "event: snapshot" in response.text
+    assert "event: final" in response.text
+
+
+def test_cancel_interrupts_blocking_llm_call(tmp_path):
+    llm = BlockingLLM()
+    client, _ = _make_app(tmp_path, factory=lambda: llm)
+    run_id = _start(client)
+    assert llm.started.wait(5), "the run never reached the blocking call"
+
+    started = time.monotonic()
+    assert client.post("/api/runs/" + run_id + "/cancel").json()["cancelled"] is True
+    row = _wait(client, run_id, timeout=5.0)
+    elapsed = time.monotonic() - started
+
+    assert row["status"] == "cancelled"
+    assert elapsed < 2.0, f"cancel waited for the 10s client call: {elapsed:.2f}s"

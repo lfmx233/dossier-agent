@@ -421,6 +421,7 @@ function openStream(runId) {
     es.addEventListener(type, function (message) {
       var event = JSON.parse(message.data);
       if (type === "snapshot") {
+        if (event.reset) state.events = [];
         state.steps = event.steps || [];
         if (event.run) {
           state.run = event.run;

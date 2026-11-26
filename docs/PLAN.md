@@ -402,7 +402,7 @@ PDF 来源带页码：`Llama 3 Herd · §3.3 Scaling laws · p.14`。
 | --- | --- | --- |
 | POST | /api/runs | {question} → {run_id} |
 | GET | /api/runs/{id} | 状态、答案、费用 |
-| GET | /api/runs/{id}/events | SSE：step、llm、retrieved、claim、answer |
+| GET | /api/runs/{id}/events | SSE：step、llm、retrieved、claim、answer；支持 Last-Event-ID 重放 |
 | POST | /api/runs/{id}/resume | 续跑 |
 | POST | /api/runs/{id}/cancel | 取消 |
 | POST | /api/runs/{id}/feedback | {claim_id, verdict, note} |
@@ -418,6 +418,8 @@ PDF 来源带页码：`Llama 3 Herd · §3.3 Scaling laws · p.14`。
 {"type":"llm","step":"rerank","tokens_in":15000,"tokens_out":320,"cost_usd":0.0024}
 {"type":"answer","text":"...","citations":[...]}
 ```
+
+每条事件带递增 `seq`，SSE 输出为 `id: {seq}`。重连带 `Last-Event-ID` 时只补 `id > last_seq` 的缓冲事件；缓冲被截断时改发 `snapshot` 并带 `reset=True`，前端清空时间线。取消时关闭正在使用的 HTTP 客户端，让阻塞中的模型调用立即失败，run 落成 `cancelled`。
 
 ### 13.3 前端
 
@@ -532,7 +534,7 @@ PDF 来源带页码：`Llama 3 Herd · §3.3 Scaling laws · p.14`。
 
 验收：30 题一键重跑；B2 在正确率和引用支撑率上优于 B1；报告可复现。
 
-W3 离线部分 2026-11-26 完成，记录见 [W3.md](W3.md)。记忆、API、SSE、前端、评测调度、judge 协议、报告聚合与当时的 82 个测试已完成；`dossier eval report` 无 key 时退出 1，拒绝写假报告。W4 已补 30 题真机、B2 优于 B1 和报告出数（见 [W4.md](W4.md)），当时「三项不能标记通过」已解除；W4 后全量测试 95 passed。仍未完成：SSE 只发 snapshot 加实时事件，不重放订阅前的事件缓冲；cancel 不能中断进行中的 HTTP；A4 向量通道未实现；仓库未公开。3 分钟演示视频已补（真实操作 + 静态卡，见 [W4.md](W4.md)）。
+W3 离线部分 2026-11-26 完成，记录见 [W3.md](W3.md)。记忆、API、SSE、前端、评测调度、judge 协议、报告聚合与当时的 82 个测试已完成；`dossier eval report` 无 key 时退出 1，拒绝写假报告。W4 已补 30 题真机、B2 优于 B1 和报告出数（见 [W4.md](W4.md)），当时「三项不能标记通过」已解除；W4 后全量测试 95 passed。W7 已补 SSE 的 Last-Event-ID 重放与可中断取消（见 [W7.md](W7.md)）；仍未完成：A4 向量通道未实现；仓库未公开。3 分钟演示视频已补（真实操作 + 静态卡，见 [W4.md](W4.md)）。
 
 ### W4（3 天）
 
@@ -566,6 +568,19 @@ W3 离线部分 2026-11-26 完成，记录见 [W3.md](W3.md)。记忆、API、SS
 - [ ] 仓库公开（仍无 remote/凭据）
 
 验收：表格三题保持 2 分，表格引用从 9/17 到 14/14，整体引用从 79.0% 到 84.7%；仍低于 W4 的 90.3%，31 条 weak 分布在非表格题。一次 30 题、单 judge 的运行，没有重跑 B0/B1/消融；全量测试 103 passed。
+
+### W7（1 天）
+
+- [x] SSE 事件编号与重放：`RunSession.publish` 锁内分配 `seq`，`subscribe(last_seq)` 原子返回重放列表与实时队列，缓冲截断时发 `snapshot + reset`
+- [x] `Last-Event-ID` 接入：合法 id 且未截断时不发 snapshot，只补后续事件；非法 id、未知 run、截断或空重放退回 snapshot
+- [x] 取消中断 HTTP：`RunManager.cancel` 调用 `AgentRunner.cancel()` → `LLMClient.close()` 关闭 `httpx.Client`；阻塞读失败后落成 `cancelled`，不是 `failed`
+- [x] 测试：6 个新测试（重放、并发序号、截断、Last-Event-ID、非法 id、阻塞取消），全量 109 passed
+- [x] 真实验证：run `run-20261126-163512-05e878` 重连补 `id 4..29`；慢 HTTP run `run-20261126-163540-ff5383` 取消 0.062 秒落成 `cancelled`
+- [x] 文档与版本：`docs/W7.md`、README、本文；0.1.2→0.1.3
+- [x] 打 tag v0.1.3（本地）
+- [ ] 仓库公开（仍无 remote/凭据）
+
+验收：SSE 重连能从 `Last-Event-ID` 续上保留缓冲，截断时回到 snapshot；取消能在真实阻塞的 HTTP 读上立即生效；全量测试 109 passed。限制是事件缓冲只在进程内存、snapshot 不含逐条事件、没有真实浏览器断网测试、没有真实 DeepSeek 连接上的取消复测。
 
 ## 16. 风险
 
@@ -611,3 +626,4 @@ W3 离线部分 2026-11-26 完成，记录见 [W3.md](W3.md)。记忆、API、SS
 | 2026-11-26 | v0.3 | W3 离线部分：记忆、API/SSE、前端、评测调度/judge/报告；30 题真机与报告出数待 key |
 | 2026-11-26 | v0.4 | W5：修 cx-07 截断、cx-02/cx-06「两边」、cx-05 比较题检索；B2 复测 100.0%，引用 79.0%，测试 101 |
 | 2026-11-27 | v0.5 | W6：表格引用列对齐映射；B2 复测 100.0%，引用 84.7%，表格 100.0%，测试 103 |
+| 2026-11-27 | v0.6 | W7：SSE Last-Event-ID 重放、取消关闭 HTTP 客户端；测试 109 |

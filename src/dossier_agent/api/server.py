@@ -62,16 +62,24 @@ class RunSession:
     def __init__(self, run_id: str) -> None:
         self.run_id = run_id
         self.events: list[dict[str, Any]] = []
+        self.next_seq = 1
         self.subscribers: list[queue.Queue[dict[str, Any] | None]] = []
         self.lock = threading.Lock()
         self.cancel = threading.Event()
         self.thread: threading.Thread | None = None
+        self.runner: AgentRunner | None = None
         self.finished = threading.Event()
         self.error = ""
 
     def publish(self, event: dict[str, Any]) -> None:
-        payload = {"run_id": self.run_id, "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), **event}
         with self.lock:
+            payload = {
+                **event,
+                "run_id": self.run_id,
+                "seq": self.next_seq,
+                "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            }
+            self.next_seq += 1
             self.events.append(payload)
             if len(self.events) > 2000:
                 del self.events[:1000]
@@ -82,13 +90,32 @@ class RunSession:
             except queue.Full:
                 pass
 
-    def subscribe(self) -> queue.Queue[dict[str, Any] | None] | None:
+    def subscribe(
+        self, last_seq: int | None = None
+    ) -> tuple[list[dict[str, Any]], queue.Queue[dict[str, Any] | None] | None, bool, bool]:
+        """Attach a subscriber and return events after last_seq.
+
+        The replay list and the queue are captured under one lock, so an event
+        cannot fall between the replay and the live stream. Truncated says the
+        requested id predates the retained buffer; the caller must then send a
+        fresh snapshot instead of a partial replay.
+        """
         sink: queue.Queue[dict[str, Any] | None] = queue.Queue(maxsize=500)
         with self.lock:
+            replay: list[dict[str, Any]] = []
+            truncated = False
+            if last_seq is not None:
+                first = self.events[0]["seq"] if self.events else None
+                if first is not None:
+                    truncated = last_seq < first - 1
+                elif self.next_seq > 1:
+                    truncated = last_seq < self.next_seq - 1
+                if not truncated:
+                    replay = [item for item in self.events if int(item.get("seq") or 0) > last_seq]
             if self.finished.is_set():
-                return None
+                return replay, None, True, truncated
             self.subscribers.append(sink)
-        return sink
+            return replay, sink, False, truncated
 
     def unsubscribe(self, sink: queue.Queue[dict[str, Any] | None]) -> None:
         with self.lock:
@@ -181,6 +208,7 @@ class RunManager:
             finally:
                 session.close()
 
+        session.runner = runner
         thread = threading.Thread(target=work, name=f"dossier-{session.run_id}", daemon=True)
         session.thread = thread
         thread.start()
@@ -195,11 +223,15 @@ class RunManager:
             return False
         session.cancel.set()
         session.publish({"type": "cancelling", "run_id": run_id})
+        if session.runner is not None:
+            session.runner.cancel()
         return True
 
 
 def _json_event(event: dict[str, Any]) -> str:
-    return "event: " + str(event.get("type") or "message") + "\n" + "data: " + json.dumps(
+    seq = event.get("seq")
+    prefix = f"id: {seq}\n" if isinstance(seq, int) else ""
+    return prefix + "event: " + str(event.get("type") or "message") + "\n" + "data: " + json.dumps(
         event, ensure_ascii=False
     ) + "\n\n"
 
@@ -208,7 +240,7 @@ def create_app(
     db_path: Path | None = None,
     client_factory: Callable[[], Any] | None = None,
 ) -> FastAPI:
-    app = FastAPI(title="Dossier Agent", version="0.1.2")
+    app = FastAPI(title="Dossier Agent", version="0.1.3")
     manager = RunManager(db_path=db_path, client_factory=client_factory)
     app.state.manager = manager
     app.state.db_path = db_path
@@ -303,20 +335,50 @@ def create_app(
         row = show_run(run_id, db_path=db_path)
         if row is None:
             raise HTTPException(status_code=404, detail="run not found")
+
+        header = request.headers.get("last-event-id")
+        last_seq: int | None = None
+        if header is not None:
+            try:
+                last_seq = int(header)
+            except ValueError:
+                last_seq = None
+            if last_seq is not None and last_seq < 0:
+                last_seq = None
+
         session = manager.get(run_id)
-        sink = session.subscribe() if session is not None else None
+        replay: list[dict[str, Any]] = []
+        sink: queue.Queue[dict[str, Any] | None] | None = None
+        closed = True
+        truncated = False
+        if session is not None:
+            replay, sink, closed, truncated = session.subscribe(last_seq)
+        send_snapshot = session is None or last_seq is None or truncated or (closed and not replay)
 
         async def stream():
-            snapshot = {
-                "type": "snapshot",
-                "run_id": run_id,
-                "status": row.get("status"),
-                "run": row,
-                "steps": row.get("steps") or [],
-            }
-            yield _json_event(snapshot)
-            if sink is None:
+            if send_snapshot:
+                snapshot = {
+                    "type": "snapshot",
+                    "run_id": run_id,
+                    "status": row.get("status"),
+                    "run": row,
+                    "steps": row.get("steps") or [],
+                }
+                if truncated:
+                    snapshot["reset"] = True
+                yield _json_event(snapshot)
+            if session is None:
                 yield _json_event({"type": "final", "run_id": run_id, "result": row.get("answer") or {}})
+                return
+            for item in replay:
+                yield _json_event(item)
+                if item.get("type") == "final":
+                    return
+            if closed:
+                fallback = {"type": "final", "run_id": run_id, "result": row.get("answer") or {}}
+                yield _json_event(fallback)
+                return
+            if sink is None:
                 return
             try:
                 while True:
@@ -333,8 +395,7 @@ def create_app(
                     if item.get("type") == "final":
                         return
             finally:
-                if session is not None:
-                    session.unsubscribe(sink)
+                session.unsubscribe(sink)
 
         return StreamingResponse(
             stream(),

@@ -73,6 +73,14 @@ class LLMClient:
     def available(self) -> bool:
         return self.config.configured
 
+    def close(self) -> None:
+        """Abort an in-flight request and release the connection pool.
+
+        Closing httpx.Client from another thread makes a blocked read fail
+        immediately; the runner uses this for cancellation.
+        """
+        self._http.close()
+
     def chat(
         self,
         messages: Sequence[dict[str, str]],

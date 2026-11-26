@@ -8,6 +8,7 @@ and model calls are keyed by request hash so they are not paid twice.
 from __future__ import annotations
 
 import copy
+import contextlib
 import sqlite3
 from pathlib import Path
 from typing import Any, Callable
@@ -65,6 +66,20 @@ class AgentRunner:
         self.verify_semantics = verify_semantics
         self.write_memory = write_memory
         self.use_memory = use_memory
+
+    def cancel(self) -> None:
+        """Interrupt an in-flight HTTP request, not just the next phase.
+
+        The loop checks should_cancel between phases. That is too late when a
+        model call is already waiting on the network, so closing the
+        underlying HTTP client makes the blocked read fail immediately. The
+        runner then turns that failure into a cancelled result.
+        """
+        close = getattr(self.client, "close", None)
+        if callable(close):
+            # Cancellation is best-effort; the phase check still applies.
+            with contextlib.suppress(Exception):
+                close()
 
     def start(self, question: str, *, run_id: str | None = None) -> dict[str, Any]:
         conn = store.connect(self.db_path)
@@ -130,26 +145,32 @@ class AgentRunner:
                 else:
                     raise RuntimeError(f"unknown phase: {state.phase}")
         except RunCancelled:
-            state.error = "cancelled"
-            ctx.save(status="cancelled")
-            result = {
-                "run_id": state.run_id,
-                "mode": "cancelled",
-                "answer": "运行已取消。",
-                "citations": [],
-                "claims": [],
-                "warnings": _union(state.warnings, ["运行已取消"]),
-                "cost": ctx.usage(),
-            }
-            self._emit("cancelled", run_id=state.run_id, message=result["answer"])
-            return result
+            return self._cancelled(ctx)
         except BudgetExceeded as exc:
             return self._budget_stop(ctx, exc.reason)
         except Exception as exc:
+            if self.should_cancel is not None and self.should_cancel():
+                return self._cancelled(ctx)
             state.error = str(exc)
             ctx.save(status="failed")
             self._emit("error", run_id=state.run_id, message=str(exc))
             raise
+
+    def _cancelled(self, ctx: RunContext) -> dict[str, Any]:
+        state = ctx.state
+        state.error = "cancelled"
+        ctx.save(status="cancelled")
+        result = {
+            "run_id": state.run_id,
+            "mode": "cancelled",
+            "answer": "运行已取消。",
+            "citations": [],
+            "claims": [],
+            "warnings": _union(state.warnings, ["运行已取消"]),
+            "cost": ctx.usage(),
+        }
+        self._emit("cancelled", run_id=state.run_id, message=result["answer"])
+        return result
 
     def _load_memory(self, ctx: RunContext) -> None:
         state = ctx.state

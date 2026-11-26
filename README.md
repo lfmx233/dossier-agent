@@ -4,7 +4,7 @@
 
 Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档共 227 篇，加一篇 92 页论文，采集 228 个文件，解析后合计约 268 万字符。你用中文提问，它拆解问题、检索、逐条核对证据，给出带页码和章节的引用。进程被杀掉可以续跑，预算花完会停。
 
-> 状态：W6 完成。W4 的 30 题真机主评测 B0 43.3%、B1 78.3%、B2 91.7%；W5 修掉四道失败题后，B2 30 题到 100.0%（60/60），但引用支撑率从 90.3% 降到 79.0%；W6 补表格列对齐后 B2 仍 100.0%，引用回到 84.7%，仍低于 W4 的 90.3%，这些数字要一起看。界面在真实 Chrome 里点过提交、SSE、刷新、记忆、反馈与取消；换目录、非可编辑安装、无 Ollama 的便携链路跑通。主报告 [eval/report.md](eval/report.md)，W5 复测 [eval/report_w5.md](eval/report_w5.md)，W6 复测 [eval/report_w6.md](eval/report_w6.md)，消融 [eval/report_ablation.md](eval/report_ablation.md)，记录见 [docs/W6.md](docs/W6.md)、[docs/W5.md](docs/W5.md)、[docs/W4.md](docs/W4.md) 与 W0–W3 文档。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
+> 状态：W7 完成。W4 的 30 题真机主评测 B0 43.3%、B1 78.3%、B2 91.7%；W5 修掉四道失败题后，B2 30 题到 100.0%（60/60），但引用支撑率从 90.3% 降到 79.0%；W6 补表格列对齐后 B2 仍 100.0%，引用回到 84.7%，仍低于 W4 的 90.3%，这些数字要一起看。W7 给 SSE 事件加了递增 id 与 Last-Event-ID 重放，取消会关闭正在等待的 HTTP 客户端，不再等模型超时。界面在真实 Chrome 里点过提交、SSE、刷新、记忆、反馈与取消；换目录、非可编辑安装、无 Ollama 的便携链路跑通。主报告 [eval/report.md](eval/report.md)，W5 复测 [eval/report_w5.md](eval/report_w5.md)，W6 复测 [eval/report_w6.md](eval/report_w6.md)，消融 [eval/report_ablation.md](eval/report_ablation.md)，记录见 [docs/W7.md](docs/W7.md)、[docs/W6.md](docs/W6.md)、[docs/W5.md](docs/W5.md)、[docs/W4.md](docs/W4.md) 与 W0–W3 文档。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
 
 ## 它要解决的三个问题
 
@@ -41,7 +41,7 @@ Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档
 
 ## 快速开始
 
-W6 完成后能跑通「中文问题 → 规划 → 检索 → 核验 → 回答/拒答」，kill 后 resume，以及 serve 起来的单页界面；前端已在真实 Chrome 里点过提交、SSE、刷新快照、记忆、反馈和取消。30 题真机主评测、W5 四题修复复测、W6 表格核验复测与 a1/a2/a3 消融已完成，全量测试 103 passed；没有 `DEEPSEEK_API_KEY` 时，规划走确定性路径，重排降级为 RRF 顺序，核验只做字面检查，链路仍然可跑；`eval report` 会拒绝生成假报告。
+W7 完成后能跑通「中文问题 → 规划 → 检索 → 核验 → 回答/拒答」，kill 后 resume，以及 serve 起来的单页界面；前端已在真实 Chrome 里点过提交、SSE、刷新快照、记忆、反馈和取消，W7 补了断线重放与可中断的取消。30 题真机主评测、W5 四题修复复测、W6 表格核验复测与 a1/a2/a3 消融已完成，全量测试 109 passed；没有 `DEEPSEEK_API_KEY` 时，规划走确定性路径，重排降级为 RRF 顺序，核验只做字面检查，链路仍然可跑；`eval report` 会拒绝生成假报告。
 
 ```powershell
 python -m venv .venv
@@ -78,7 +78,7 @@ dossier eval report --configs b0,b1,b2 --limit 30 `
 
 没有 key 时，`run` 的英文检索词要手动给。给了 `--en-query`，规划步骤完全不调模型；不给会报错，提示配 key 或补英文检索词。有 key 时 planner 会拆子问题、生成检索词，并判断是否需要澄清。
 
-`dossier serve` 起的是单进程 FastAPI，浏览器打开 `http://127.0.0.1:8000` 就是单页界面。左栏发任务和看历史，中栏看答案、引用与逐步时间线，右栏看预算、记忆与花费。事件走 SSE；刷新页面会先拉一次 run 快照，再接着收实时事件。接口列表见 [docs/W3.md](docs/W3.md)。
+`dossier serve` 起的是单进程 FastAPI，浏览器打开 `http://127.0.0.1:8000` 就是单页界面。左栏发任务和看历史，中栏看答案、引用与逐步时间线，右栏看预算、记忆与花费。事件走 SSE，带递增 id；断线重连带 `Last-Event-ID` 可以重放保留缓冲，缓冲被截断时退回 snapshot 并重置时间线。取消会关闭正在使用的 HTTP 客户端，正在等待的模型调用会立即失败并落成 `cancelled`。接口列表见 [docs/W3.md](docs/W3.md)。
 
 ## 界面
 
@@ -186,6 +186,17 @@ W6 只改 verifier 读取表格的方式，不重跑 B0/B1/消融。30 题 B2 �
 
 修改在 `src/dossier_agent/agent/verifier.py:21-28` 与 `:190-258`：从同一个 chunk 找回 `8B | 70B | 405B` 表头和行，给 verifier 一行只用于列对齐的 `table mapping`，例如 `Layers: 32 (8B), 80 (70B), 126 (405B)`；prompt 明确它不能当第二条 quote，字面检查也没有放宽。表格三题都保持 2 分，表格引用从 9/17 到 14/14；整体仍是 84.7%，31 条 weak 分布在 single_doc 14、cross_doc 13、no_answer 4，表格 0。引用总数 203 与 W5 的 210 不同，比例不能逐条相加。这是一次 30 题、单 judge 的运行，不能外推；细节与限制见 [docs/W6.md](docs/W6.md)。
 
+### W7 运行时可靠性：SSE 重放与取消中断
+
+W7 不改检索和评测，只补运行时的两个缺口；因此没有新的 B2 分数，测试从 103 增加到 109。
+
+- SSE 事件现在带递增 `seq`，并以 `id:` 行输出。重连带 `Last-Event-ID` 时，服务端在同一把锁里计算重放列表并注册实时队列；缓冲未截断就不发 snapshot，只补 `id > last_seq` 的事件。缓冲超过 2000 条后会截断，旧 id 只能拿 `snapshot + reset=True`，前端清空旧时间线重画。
+- 取消时 `RunManager` 调用 `AgentRunner.cancel()`，后者关闭 `httpx.Client`；阻塞中的读立即失败，runner 在通用异常分支里识别 `should_cancel()`，把 run 落成 `cancelled` 而不是 `failed`。这解决“点了取消还要等模型超时”的问题。
+
+真实验证：run `run-20261126-163512-05e878` 首连读到 `id 1–3` 后断开，带 `Last-Event-ID: 3` 重连拿到 `4..29` 共 26 条，无 snapshot、有 final，最终 `done`、10 steps、15 citations。取消用本地慢 HTTP 假模型验证，`run-20261126-163540-ff5383` 在请求已发出后取消，**0.062 秒**变成 `cancelled`。
+
+限制：事件缓冲只在进程内存，进程重启后已结束的 run 只能拿 snapshot；snapshot 不含逐条 `llm`/`retrieved` 事件；没有用真实浏览器做断网重连，也没有在真实 DeepSeek 连接上复测取消。细节与限制见 [docs/W7.md](docs/W7.md)。
+
 ## 设计取舍
 
 ### 不用 LangGraph 起手
@@ -230,6 +241,7 @@ dossier-agent/
 │  ├─ W4.md                  # 修复、主评测、消融、浏览器与便携验证
 │  ├─ W5.md                  # 四道失败题的根因修复与复测
 │  ├─ W6.md                  # 表格引用的列对齐修复与复测
+│  ├─ W7.md                  # SSE 断线重放与可中断取消
 │  └─ assets/                # 真实浏览器截图
 ├─ eval/
 │  ├─ questions.jsonl        # 30 题，W0 产出
@@ -269,6 +281,7 @@ dossier-agent/
 | W4 | 3 天 | 打磨、文档、便携验证 | ✅ 2026-11-26，换目录装通，见 [docs/W4.md](docs/W4.md)；演示录屏已补（真实操作 + 静态卡） |
 | W5 | 1 天 | 修 cx-07/cx-02/cx-06/cx-05，B2 复测 | ✅ 2026-11-26，B2 100.0%，引用 79.0%，见 [docs/W5.md](docs/W5.md)；tag v0.1.1 仅在本地 |
 | W6 | 1 天 | 修表格引用的列对齐，B2 复测 | ✅ 2026-11-27，B2 100.0%，引用 84.7%，表格 100%，见 [docs/W6.md](docs/W6.md)；tag v0.1.2 仅在本地 |
+| W7 | 1 天 | SSE 断线重放与取消中断 | ✅ 2026-11-27，109 tests，真实 SSE 重放与慢 HTTP 取消验证，见 [docs/W7.md](docs/W7.md)；tag v0.1.3 仅在本地 |
 
 ## 不做
 
