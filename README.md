@@ -96,6 +96,16 @@ dossier eval report --configs b0,b1,b2 --limit 30 `
 | --- | --- |
 | ![花费](docs/assets/w4-costs.png) | ![取消](docs/assets/w4-cancel.png) |
 
+## 演示录屏
+
+[![演示录屏封面](docs/assets/w4-demo-title.png)](docs/assets/w4-demo.mp4)
+
+[演示录屏（2:59，MP4，3.4 MB）](docs/assets/w4-demo.mp4)，无旁白。真实 Chrome 操作约 82 秒，覆盖提交、SSE 时间线、答案与引用、记忆、花费、刷新快照、取消；前后接标题、架构与评测结果卡。画面 1418×802。
+
+| 标题卡 | 架构卡 |
+| --- | --- |
+| ![标题卡](docs/assets/w4-demo-title.png) | ![架构卡](docs/assets/w4-demo-architecture.png) |
+
 ## 架构
 
 ```mermaid
@@ -228,7 +238,7 @@ dossier-agent/
 | W1 | 5 天 | 索引、检索、重排、引用绑定、CLI | ✅ 2026-11-25，见 [docs/W1.md](docs/W1.md) |
 | W2 | 5 天 | Agent 主循环、核验、拒答、预算、断点 | ✅ 2026-11-25，见 [docs/W2.md](docs/W2.md)；真机语义核验已跑 |
 | W3 | 5 天 | 记忆、API、前端、评测与消融 | ✅ 2026-11-26，主评测与消融出数，见 [docs/W3.md](docs/W3.md) |
-| W4 | 3 天 | 打磨、文档、便携验证 | ✅ 2026-11-26，换目录装通，见 [docs/W4.md](docs/W4.md)；录屏未完成 |
+| W4 | 3 天 | 打磨、文档、便携验证 | ✅ 2026-11-26，换目录装通，见 [docs/W4.md](docs/W4.md)；演示录屏已补（真实操作 + 静态卡） |
 
 ## 不做
 
