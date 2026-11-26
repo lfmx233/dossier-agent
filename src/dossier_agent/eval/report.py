@@ -167,7 +167,7 @@ def render_markdown(
     ]
     lines += ["", "## 分类", ""]
     lines += _type_table(configs)
-    lines += ["", f"## 失败案例（优先 B2，最多 {max_failures} 条）", ""]
+    lines += ["", f"## 失败案例（最多 {max_failures} 条）", ""]
     lines += _failures(rows, max_failures)
     lines += ["", "## 成本", ""]
     lines += _cost_table(configs)
@@ -178,6 +178,13 @@ def render_markdown(
         "- 正确率是固定 rubric judge 的 0/1/2 分均值；不是人工事实核查。",
         "- 引用支撑率只统计 status=supported 的引用；weak 是仅通过字面核验、未通过语义核验的引用。",
         "- 引用状态来自 claim 级判定，再复制给该 claim 的每条引用；一条 claim 附多条 quote 时，不能据此判断每条 quote 都独立支持。",
+    ]
+    if "a1" in configs:
+        lines.append(
+            "- A1 关闭了语义核验，所有引用都停在 weak，表中引用支撑率 0.0% 不代表引用都错；"
+            "这项指标对 A1 不适用，判断 A1 只看正确率。"
+        )
+    lines += [
         "- 无答案拒答率的分母是 5 道 no_answer 题；歧义澄清率的分母是 4 道 ambiguous 题。",
         "- p50/p95 是 Agent/基线的答题墙钟，不含 judge 调用；judge 成本单列。",
         "- 30 题样本小，配置间差值只描述这批题，不构成统计显著性结论。",
@@ -256,7 +263,9 @@ def _failures(rows: Sequence[dict[str, Any]], limit: int) -> list[str]:
         for row in rows
         if row.get("error") or row.get("judge_error") or (isinstance(row.get("score"), int) and row["score"] < 2)
     ]
-    priority = {"b2": 0, "a1": 1, "a2": 2, "a3": 3, "b1": 4, "b0": 5}
+    # B2 first; among ablations show the memory-off run before the narrower
+    # verification/rerank switches, because its failures explain the largest gap.
+    priority = {"b2": 0, "a3": 1, "a2": 2, "a1": 3, "b1": 4, "b0": 5}
     bad.sort(
         key=lambda row: (
             priority.get(str(row.get("config") or ""), 9),

@@ -63,3 +63,15 @@ def test_aggregate_reports_rates_and_deltas():
     assert "+0.3 pp" not in markdown
     assert markdown.index("q3 / b2") < markdown.index("q1 / b0")
     assert "abc" in markdown
+
+
+def test_a1_citation_rate_is_marked_not_applicable():
+    rows = [
+        _row("b2", "q1", 2),
+        _row("a1", "q1", 2, cite="weak"),
+    ]
+    report = aggregate(rows, QUESTIONS, ["b2", "a1"])
+    markdown = render_markdown(report, rows)
+    assert "A1 - B2" in markdown
+    assert "A1 关闭了语义核验" in markdown
+    assert "这项指标对 A1 不适用" in markdown

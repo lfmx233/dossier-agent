@@ -19,14 +19,15 @@ Keys:
 - sub_questions: 1-5 short Chinese questions that together answer the user.
 - search_queries: 1-5 English keyword queries for BM25. Keep product names exact.
 - clarification_needed: true only when the question cannot be answered without
-  knowing which named product, SDK, language, or version the user means. Ask when
-  an unresolved pronoun has no antecedent in the question, or a term has different
-  definitions across the corpus (across products, or across Python/JS SDKs). Do not
-  ask when the question names the systems being compared, or uses 两者/二者 to refer
-  to them. Do not ask for permission.
+  knowing which named product or system the user means. Ask when an unresolved
+  pronoun has no antecedent, or no product is named and a term has different
+  definitions across the corpus. Do not ask when the question names the product or
+  the systems being compared, or uses 两者/二者; answer from that product's docs.
+  Do not ask for permission.
 - clarification_question: one concrete Chinese question when clarification_needed.
-  Name the 2-3 plausible interpretations that exist in this corpus, not generic
-  unrelated products: say which product, which language SDK, or which backend.
+  Name the 2-3 plausible products or interpretations that exist in this corpus, not
+  generic unrelated products. If the term also differs between language SDKs and no
+  product is named, include the language/SDK in the question.
 If the user already supplied a clarification, set clarification_needed to false.
 Never invent facts. Never answer the question here."""
 
@@ -102,6 +103,10 @@ def plan(
     needed = bool(data.get("clarification_needed")) and not clarification_answer
     # 两者/二者 already names its antecedent in a comparison question.
     if "两者" in question or "二者" in question:
+        needed = False
+    # A named product is enough to answer from that product's docs; do not turn
+    # every Python-vs-JS wording difference into a blocking question.
+    if any(name in question.lower() for name in ("langgraph", "temporal", "llama")):
         needed = False
     clarify = str(data.get("clarification_question") or "").strip()
     if needed and not clarify:

@@ -4,7 +4,7 @@
 
 Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档共 227 篇，加一篇 92 页论文，采集 228 个文件，解析后合计约 268 万字符。你用中文提问，它拆解问题、检索、逐条核对证据，给出带页码和章节的引用。进程被杀掉可以续跑，预算花完会停。
 
-> 状态：W3 离线部分完成。语料、30 题、BM25 baseline、检索与引用链路、Agent 状态机、预算、拒答、断点续跑、记忆、FastAPI + SSE、单页前端与评测框架已进仓库，记录见 [docs/W0.md](docs/W0.md)、[docs/W1.md](docs/W1.md)、[docs/W2.md](docs/W2.md) 与 [docs/W3.md](docs/W3.md)。30 题真机评测、judge 分数与 eval/report.md 出数等 `DEEPSEEK_API_KEY`。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
+> 状态：W3 完成。语料、30 题、BM25 baseline、检索与引用链路、Agent 状态机、预算、拒答、断点续跑、记忆、FastAPI + SSE、单页前端与评测框架已进仓库，30 题真机主评测与 a1/a2/a3 消融已出数（B0 40.0%、B1 78.3%、B2 86.7%，主报告 [eval/report.md](eval/report.md)，消融 [eval/report_ablation.md](eval/report_ablation.md)）。记录见 [docs/W0.md](docs/W0.md)、[docs/W1.md](docs/W1.md)、[docs/W2.md](docs/W2.md) 与 [docs/W3.md](docs/W3.md)。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
 
 ## 它要解决的三个问题
 
@@ -41,7 +41,7 @@ Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档
 
 ## 快速开始
 
-W3 的离线部分已经能跑通「中文问题 → 规划 → 检索 → 核验 → 回答/拒答」，kill 后 resume，以及 serve 起来的单页界面。前端只做了语法检查，没有在真实浏览器点过；没有 `DEEPSEEK_API_KEY` 时，规划走确定性路径，重排降级为 RRF 顺序，核验只做字面检查，链路仍然可跑；`eval report` 会拒绝生成假报告。
+W3 已经能跑通「中文问题 → 规划 → 检索 → 核验 → 回答/拒答」，kill 后 resume，以及 serve 起来的单页界面。前端只做了语法检查，没有在真实浏览器点过。30 题真机主评测与 a1/a2/a3 消融已完成，全量测试 86 passed；没有 `DEEPSEEK_API_KEY` 时，规划走确定性路径，重排降级为 RRF 顺序，核验只做字面检查，链路仍然可跑；`eval report` 会拒绝生成假报告。
 
 ```powershell
 python -m venv .venv
@@ -71,7 +71,7 @@ dossier feedback RUN_ID --verdict incorrect --note "这里把 checkpoint 和 eve
 
 # 30 题评测；没有 key 会退出 1，不写假报告
 dossier eval report --configs b0,b1,b2 --limit 30 `
-  --out eval/report.md --rows eval/results/rows.jsonl
+  --out eval/report.md --rows eval/results/rows_main.jsonl
 ```
 
 没有 key 时，`run` 的英文检索词要手动给。给了 `--en-query`，规划步骤完全不调模型；不给会报错，提示配 key 或补英文检索词。有 key 时 planner 会拆子问题、生成检索词，并判断是否需要澄清。
@@ -111,7 +111,19 @@ flowchart LR
 
 指标：答案正确率、引用支撑率、拒答准确率、澄清准确率、单题成本、p50/p95 延迟。判定用固定 rubric 的 LLM judge，2/1/0 三档；人工复核 10 条放在 W4。
 
-调度按 `(config, question_id)` 断点续跑，单题失败不终止整套。报告由 `dossier eval report` 生成，包含总表、分类表、最多 10 个失败案例、成本表与数据集 sha256。当前仓库只有框架和 fake 测试；真实 30 题结果要等 `DEEPSEEK_API_KEY`，README 不提前写数。
+调度按 `(config, question_id)` 断点续跑，单题失败不终止整套。报告由 `dossier eval report` 生成，包含总表、分类表、最多 10 个失败案例、成本表与数据集 sha256。
+
+30 题真机结果（2026-11-26，`deepseek-chat`，逐题记录 [eval/results/rows_main.jsonl](eval/results/rows_main.jsonl)，完整报告 [eval/report.md](eval/report.md)）：
+
+| 配置 | 正确率 | 引用支撑率 | 拒答 | 澄清 | 单题成本 | p50 / p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| B0 不检索 | 40.0% | n/a | 80.0%（4/5） | 75.0%（3/4） | $0.0003 | 1.6s / 2.9s |
+| B1 BM25 top-8 | 78.3% | 98.8%（79/80） | 100%（5/5） | 25.0%（1/4） | $0.0008 | 1.7s / 4.2s |
+| B2 完整 Agent | 86.7% | 68.3%（99/145） | 100%（5/5） | 100%（4/4） | $0.0024 | 9.0s / 17.8s |
+
+B2 比 B1 高 8.3 个百分点，单题成本约 3 倍（$0.0024 vs $0.0008）、p50 约 5.3 倍。引用支撑率不能直接横向比：B1 只做字面核验，98.8% 是“quote 能在原文找到”的比例；B2 的 68.3% 还要求模型判断 quote 单独支持 claim，是更严格的口径。B2 的 claim 级支撑率为 73.3%（85/116），主要增益在跨文档（56.2% vs 37.5%）和歧义澄清（4/4 vs 1/4）；单文档从 100% 降到 95.0%，tp-01 漏了 50 MB 上限。cx-04、cx-08 是 B2 的两个 0 分：前者声称证据不足，后者只列检索片段；cx-02、cx-06 对“两边”反问，各拿 1 分。失败案例在报告中优先列 B2。
+
+消融（a1/a2/a3 各 30 题，B2 基线，完整报告 [eval/report_ablation.md](eval/report_ablation.md)）：A1 关语义核验 88.3%，但 148 条引用全停在 weak，0.0% 对 A1 不适用；A2 关 LLM 重排 90.0%（+3.3 pp，p50 8.2s），重排在这批题上没有正收益；A3 关记忆 78.3%（-8.3 pp），8 道跨文档题有 5 道直接拒答，cross_doc 只剩 18.8%。A3 的损失与两条 fixture 记忆的内容强相关，不能当通用记忆收益；B2 的跨文档优势也有一部分来自记忆，而不是纯检索。
 
 ## 设计取舍
 
@@ -182,8 +194,8 @@ dossier-agent/
 | --- | --- | --- | --- |
 | W0 | 2 天 | 脚手架、语料采集、解析分块、30 题初稿、BM25 baseline | ✅ 2026-11-25，见 [docs/W0.md](docs/W0.md) |
 | W1 | 5 天 | 索引、检索、重排、引用绑定、CLI | ✅ 2026-11-25，见 [docs/W1.md](docs/W1.md) |
-| W2 | 5 天 | Agent 主循环、核验、拒答、预算、断点 | ✅ 2026-11-25，见 [docs/W2.md](docs/W2.md)；真机语义核验待 key |
-| W3 | 5 天 | 记忆、API、前端、评测与消融 | ✅ 2026-11-26 离线部分，见 [docs/W3.md](docs/W3.md)；30 题真机评测与报告出数待 key |
+| W2 | 5 天 | Agent 主循环、核验、拒答、预算、断点 | ✅ 2026-11-25，见 [docs/W2.md](docs/W2.md)；真机语义核验已跑 |
+| W3 | 5 天 | 记忆、API、前端、评测与消融 | ✅ 2026-11-26，主评测与消融出数，见 [docs/W3.md](docs/W3.md) |
 | W4 | 3 天 | 打磨、录屏、文档、便携验证 | 换机器能装；3 分钟 demo |
 
 ## 不做

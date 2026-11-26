@@ -132,6 +132,19 @@ def test_force_plan_keeps_fixed_query_and_can_clarify():
     assert result["clarification_needed"] is True
 
 
+def test_named_product_is_not_clarified():
+    llm = PlanOnlyLLM()
+    result = planner.plan(
+        "LangGraph 的 RetryPolicy 默认 max_attempts 是多少？",
+        llm=llm,
+        search_query="max_attempts default",
+        force_plan=True,
+    )
+    assert llm.calls == 1
+    assert result["clarification_needed"] is False
+    assert result["clarification_question"] == ""
+
+
 def test_agent_returns_supported_claim(tmp_path):
     fake = FakeAgentLLM()
     result = AgentRunner(
