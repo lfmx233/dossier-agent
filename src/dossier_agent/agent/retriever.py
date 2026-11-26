@@ -7,6 +7,7 @@ the second pass is for coverage, not for re-scoring the same evidence.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from typing import Any, Sequence
 
@@ -16,17 +17,108 @@ from ..retrieval.rerank import rerank
 LEXICAL_REFUSAL_BM25 = -14.0
 LEXICAL_REFUSAL_COVERAGE = 0.8
 
+_COMPARISON_MARKERS = (
+    " vs ",
+    " versus ",
+    "compare",
+    "difference",
+    "区别",
+    "对比",
+    "差别",
+    "差多少",
+    "两边",
+)
+_CONCEPT_RE = re.compile(r"\b[A-Z][A-Za-z0-9]{2,}\b")
+_RESERVED_CONCEPTS = {
+    "langgraph",
+    "temporal",
+    "llama",
+    "python",
+    "sdk",
+    "api",
+    "json",
+    "sqlite",
+    "http",
+    "command",
+}
+
+
+def _is_comparison(question: str | None, queries: Sequence[str]) -> bool:
+    text = " ".join([question or "", *queries]).lower()
+    return any(marker in text for marker in _COMPARISON_MARKERS)
+
+
+def _concept_terms(queries: Sequence[str]) -> list[str]:
+    """Capitalised mechanism names worth a heading-only section lookup.
+
+    Product names and common API verbs are skipped: the body query already
+    covers them, while a compared mechanism such as Signal or Update may only
+    appear in a Temporal section heading outside the body top 30.
+    """
+    seen: list[str] = []
+    for query in queries:
+        for term in _CONCEPT_RE.findall(query):
+            key = term.lower()
+            if key in _RESERVED_CONCEPTS or key in {item.lower() for item in seen}:
+                continue
+            seen.append(term)
+    return seen[:3]
+
+
+def _section_candidates(
+    conn: sqlite3.Connection,
+    queries: Sequence[str],
+    question: str | None,
+    *,
+    k: int = 15,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Add heading-only candidates for compared mechanisms.
+
+    Body BM25 is dominated by LangGraph when a query mixes products, so a
+    Temporal section such as "Signal handlers" can fall outside the top 30
+    even though its heading is an exact match. These rows are only candidates;
+    the normal reranker still decides what enters the context.
+    """
+    if not _is_comparison(question, queries):
+        return [], []
+    terms = _concept_terms(queries)
+    rows: list[dict[str, Any]] = []
+    section_queries: list[str] = []
+    for term in terms:
+        query = f"{term} handlers"
+        section_queries.append(query)
+        for rank, row in enumerate(store.search(conn, query, "headings_fts", k=k), start=1):
+            rows.append(
+                {
+                    "chunk_id": row["chunk_id"],
+                    "score": 0.0,
+                    "bm25": float(row["score"]),
+                    "heading_rank": rank,
+                    "expanded": True,
+                }
+            )
+    return rows, section_queries
+
 
 def gather(
     conn: sqlite3.Connection,
     queries: Sequence[str],
     *,
+    question: str | None = None,
     round_no: int = 1,
     top_k: int = 8,
     use_rerank: bool = True,
     llm: Any = None,
 ) -> dict[str, Any]:
     candidates = store.retrieve(conn, list(queries), k=30)
+    expanded_queries: list[str] = []
+    if round_no == 1:
+        extra, expanded_queries = _section_candidates(conn, queries, question)
+        seen = {row["chunk_id"] for row in candidates}
+        for row in extra:
+            if row["chunk_id"] not in seen:
+                seen.add(row["chunk_id"])
+                candidates.append(row)
     warnings: list[str] = []
     rerank_info: dict[str, Any] = {"used_llm": False, "reasons": []}
     selected_ids: list[str] = []
@@ -61,6 +153,7 @@ def gather(
         "candidates": candidates,
         "selected_ids": selected_ids,
         "rerank": rerank_info,
+        "expanded_queries": expanded_queries,
         "warnings": warnings,
     }
 

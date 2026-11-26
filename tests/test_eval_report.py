@@ -65,6 +65,17 @@ def test_aggregate_reports_rates_and_deltas():
     assert "abc" in markdown
 
 
+def test_single_config_conclusion_reports_observed_scores():
+    rows = [_row("b2", "q1", 2), _row("b2", "q2", 2, refused=True)]
+    report = aggregate(rows, QUESTIONS, ["b2"])
+
+    assert any("只有 B2 一套配置" in line for line in report["conclusion"])
+    assert any("100.0%" in line for line in report["conclusion"])
+    markdown = render_markdown(report, rows)
+    assert "没有同批对照" in markdown
+    assert "表格类引用" in markdown
+
+
 def test_a1_citation_rate_is_marked_not_applicable():
     rows = [
         _row("b2", "q1", 2),

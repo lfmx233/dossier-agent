@@ -44,6 +44,44 @@ def test_chat_parses_content_and_usage():
     assert response.total_tokens == 15
 
 
+def test_chat_json_rejects_truncated_output():
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "model": "test-model",
+                "choices": [
+                    {
+                        "message": {"content": '{"answer": "cut off", "claims": ['},
+                        "finish_reason": "length",
+                    }
+                ],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 16},
+            },
+        )
+
+    client = _client(handler)
+    with pytest.raises(LLMError) as excinfo:
+        client.chat_json([{"role": "user", "content": "hi"}])
+    assert "截断" in str(excinfo.value)
+
+
+def test_chat_records_finish_reason():
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "model": "test-model",
+                "choices": [
+                    {"message": {"content": "ok"}, "finish_reason": "stop"}
+                ],
+            },
+        )
+
+    response = _client(handler).chat([{"role": "user", "content": "hi"}])
+    assert response.finish_reason == "stop"
+
+
 def test_chat_http_error_raises_llm_error():
     def handler(request):
         return httpx.Response(500, text="boom")

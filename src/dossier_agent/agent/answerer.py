@@ -32,6 +32,10 @@ Rules:
 - A quote must support the whole claim by itself. If a claim needs two separate passages, split the claim into two; never use two quotes that only support different halves of one claim.
 - The answer may synthesise, but claims must stay atomic. Prefer more small claims over one compound claim.
 - covers lists the sub-question indexes the claim answers (0-based).
+- If the question compares two products, answer each product from that product's own documentation. A page whose title or heading names an "integration" describes the bridge between products, not either product's native mechanism; use it only as a supplement.
+- If the evidence defines several mechanisms for the same product, cover each one and state how they differ. Do not stop at the first mechanism that seems relevant.
+- When the evidence distinguishes an asynchronous message that changes state from a synchronous request that returns a result, state both and their difference; do not collapse them into one mechanism.
+- If one system does not actually pause, say so explicitly instead of forcing it into the other system's pause/resume model.
 - If evidence is insufficient, return fewer claims and list the gap in missing.
 - Do not invent chunk ids, numbers, or quotes."""
 
@@ -55,12 +59,12 @@ def draft(
                     {"role": "system", "content": system},
                     {"role": "user", "content": _user_prompt(question, sub_questions, context_chunks)},
                 ],
-                max_tokens=1600,
+                max_tokens=3200,
             )
             return _normalize(data, sub_questions, context_chunks, warnings)
         except (LLMError, ValueError) as exc:
-            # ValueError means chat_json found no parseable object at all; it
-            # must not turn a retrieval run into a failed run.
+            # A truncated or empty drafting response must not turn a retrieval
+            # run into a confident empty answer; fall back to extractive text.
             warnings = list(warnings) + [f"回答模型调用失败，降级为原文摘录：{exc}"]
     result = extractive_answer(question, context_chunks, warnings=warnings)
     claims = [
@@ -142,6 +146,10 @@ def _normalize(
         for item in (data.get("missing") or [])
         if str(item).strip()
     ] if isinstance(data.get("missing"), list) else []
+    if not answer and not claims and not missing:
+        # A truncated response can leave a syntactically valid object with no
+        # usable content. Treat it as a failed draft instead of "I don't know".
+        raise ValueError("回答模型返回空结果")
     if not answer and claims:
         answer = "\n".join(f"- {claim['text']}" for claim in claims)
     return {

@@ -79,6 +79,7 @@ class BudgetedLLM:
                 completion_tokens=int(cached["completion_tokens"] or 0),
                 latency_ms=int(cached["latency_ms"] or 0),
                 cached=True,
+                finish_reason=str(body.get("finish_reason") or ""),
             )
         prompt_est = sum(len(str(item.get("content") or "")) for item in messages) // 4 + 32
         self.ctx.budget.check_call(prompt_est)
@@ -98,6 +99,7 @@ class BudgetedLLM:
                 "prompt_tokens": response.prompt_tokens,
                 "completion_tokens": response.completion_tokens,
                 "latency_ms": response.latency_ms,
+                "finish_reason": response.finish_reason,
             },
             prompt_tokens=response.prompt_tokens,
             completion_tokens=response.completion_tokens,
@@ -132,6 +134,8 @@ class BudgetedLLM:
         response = self.chat(
             messages, temperature=temperature, max_tokens=max_tokens, json_mode=True
         )
+        if response.finish_reason == "length":
+            raise LLMError("模型输出达到 max_tokens 被截断")
         try:
             return extract_json(response.text), response
         except ValueError as exc:

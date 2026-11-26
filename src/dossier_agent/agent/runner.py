@@ -23,7 +23,6 @@ from .state import (
     BudgetExceeded,
     RunContext,
     get_run,
-    utc_now,
 )
 
 MAX_ROUNDS = 2
@@ -262,6 +261,7 @@ class AgentRunner:
             lambda: retriever.gather(
                 ctx.conn,
                 queries,
+                question=state.question,
                 round_no=state.round_no,
                 top_k=8,
                 use_rerank=self.use_rerank,
@@ -417,8 +417,10 @@ class AgentRunner:
                 state.warnings = _union(
                     state.warnings,
                     [
-                        f"第 {state.round_no} 轮没有产出比第 {state.best_round} 轮更好的结论，"
-                        f"下面改用第 {state.best_round} 轮已支持的结论并标注存疑项"
+                        (
+                            f"第 {state.round_no} 轮没有产出比第 {state.best_round} 轮更好的结论，"
+                            f"下面改用第 {state.best_round} 轮已支持的结论并标注存疑项"
+                        )
                     ],
                 )
             else:

@@ -1,6 +1,7 @@
 import json
 
-from dossier_agent.agent import planner, runner as runner_module, verifier
+from dossier_agent.agent import planner, verifier
+from dossier_agent.agent import runner as runner_module
 from dossier_agent.agent.runner import AgentRunner
 from dossier_agent.agent.state import get_run
 from dossier_agent.index import store
@@ -138,6 +139,19 @@ def test_named_product_is_not_clarified():
         "LangGraph 的 RetryPolicy 默认 max_attempts 是多少？",
         llm=llm,
         search_query="max_attempts default",
+        force_plan=True,
+    )
+    assert llm.calls == 1
+    assert result["clarification_needed"] is False
+    assert result["clarification_question"] == ""
+
+
+def test_both_sides_is_not_clarified():
+    llm = PlanOnlyLLM()
+    result = planner.plan(
+        "两边对节点失败的默认重试次数差多少？",
+        llm=llm,
+        search_query="LangGraph RetryPolicy default attempts vs Temporal RetryPolicy",
         force_plan=True,
     )
     assert llm.calls == 1

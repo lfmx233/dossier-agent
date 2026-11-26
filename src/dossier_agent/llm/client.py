@@ -53,6 +53,7 @@ class LLMResponse:
     latency_ms: int = 0
     raw: dict[str, Any] = field(default_factory=dict, repr=False)
     cached: bool = False
+    finish_reason: str = ""
 
     @property
     def total_tokens(self) -> int:
@@ -112,6 +113,8 @@ class LLMClient:
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise LLMError(f"malformed response: {response.text[:300]}") from exc
         usage = data.get("usage") or {}
+        choice = data["choices"][0]
+        finish_reason = str(choice.get("finish_reason") or "")
         return LLMResponse(
             text=content,
             model=data.get("model") or self.config.model,
@@ -119,6 +122,7 @@ class LLMClient:
             completion_tokens=int(usage.get("completion_tokens") or 0),
             latency_ms=int((time.monotonic() - started) * 1000),
             raw=data,
+            finish_reason=finish_reason,
         )
 
     def chat_json(
@@ -131,6 +135,11 @@ class LLMClient:
         response = self.chat(
             messages, temperature=temperature, max_tokens=max_tokens, json_mode=True
         )
+        # extract_json can salvage a complete inner object from a truncated
+        # outer object. That is useful for prose, but here it would turn a
+        # cut-off answer into a plausible-looking empty result. Refuse it.
+        if response.finish_reason == "length":
+            raise LLMError("模型输出达到 max_tokens 被截断")
         return extract_json(response.text), response
 
 

@@ -178,6 +178,7 @@ def render_markdown(
         "- 正确率是固定 rubric judge 的 0/1/2 分均值；不是人工事实核查。",
         "- 引用支撑率只统计 status=supported 的引用；weak 是仅通过字面核验、未通过语义核验的引用。",
         "- 引用状态来自 claim 级判定，再复制给该 claim 的每条引用；一条 claim 附多条 quote 时，不能据此判断每条 quote 都独立支持。",
+        "- 表格类引用常是表格行片段，语义核验只看 quote，看不到列头；这类引用可能被判 weak，表格引用支撑率要结合原文看。",
     ]
     if "a1" in configs:
         lines.append(
@@ -215,6 +216,15 @@ def _conclusions(configs: dict[str, Any]) -> list[str]:
         if b2 and item and item.get("score_pct") is not None and b2.get("score_pct") is not None:
             delta = item["score_pct"] - b2["score_pct"]
             out.append(f"{name.upper()} 相对 B2 正确率差值 {delta:+.1f} 个百分点。")
+    if not out and configs:
+        name, item = next(iter(configs.items()))
+        if item.get("judged"):
+            cite = item["citations"]["rate"]
+            cite_text = f"{cite:.1%}" if cite is not None else "n/a"
+            out.append(
+                f"本次只有 {name.upper()} 一套配置：正确率 {item['score_pct']:.1f}%，"
+                f"引用支撑率 {cite_text}；没有同批对照，无法计算配置差值。"
+            )
     if not out:
         out.append("没有 judge 分数，无法比较配置。")
     return out

@@ -22,7 +22,7 @@ Keys:
   knowing which named product or system the user means. Ask when an unresolved
   pronoun has no antecedent, or no product is named and a term has different
   definitions across the corpus. Do not ask when the question names the product or
-  the systems being compared, or uses 两者/二者; answer from that product's docs.
+  the systems being compared, or uses 两者/二者/两边; answer from that product's docs.
   Do not ask for permission.
 - clarification_question: one concrete Chinese question when clarification_needed.
   Name the 2-3 plausible products or interpretations that exist in this corpus, not
@@ -101,8 +101,8 @@ def plan(
     if not search_queries:
         search_queries = [question]
     needed = bool(data.get("clarification_needed")) and not clarification_answer
-    # 两者/二者 already names its antecedent in a comparison question.
-    if "两者" in question or "二者" in question:
+    # 两者/二者/两边 already names its antecedent in a comparison question.
+    if "两者" in question or "二者" in question or "两边" in question:
         needed = False
     # A named product is enough to answer from that product's docs; do not turn
     # every Python-vs-JS wording difference into a blocking question.
