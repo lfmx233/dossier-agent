@@ -11,18 +11,21 @@ guarded by the lexical pre-check in retriever.assess_answerability.
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+import re
+from collections.abc import Sequence
+from typing import Any
 
-from ..citations import check_claim
+from ..citations import check_claim, normalize_text
 from ..llm.client import LLMError
 
 VERIFY_SYSTEM = """You are a strict citation verifier.
 For each item, decide whether at least one of its supplied quotes alone supports the claim.
 Return one JSON object: {"verdicts": [{"id": 0, "verdict": "yes|partial|no", "reason": "one short Chinese sentence"}]}.
-- yes: one quote alone entails the claim.
+- yes: one quote (using its table mapping only for column/row alignment) alone entails the claim.
 - partial: the quotes are related but none alone establishes the whole claim.
 - no: none of the quotes supports the claim, or they state something different.
-Do not use outside knowledge. Judge only the supplied quotes."""
+A "table mapping" line, when present, is derived from the same chunk and only maps row values to column headers. Use it to read the quote; never treat it as a second quote or as evidence for a fact the quote does not state.
+Do not use outside knowledge. Judge only the supplied quotes and their table mappings."""
 
 
 def verify(
@@ -68,7 +71,7 @@ def verify(
             data, _ = llm.chat_json(
                 [
                     {"role": "system", "content": VERIFY_SYSTEM},
-                    {"role": "user", "content": _user_prompt(normalized, eligible)},
+                    {"role": "user", "content": _user_prompt(normalized, eligible, evidence)},
                 ],
                 max_tokens=900,
             )
@@ -159,20 +162,100 @@ def verify(
     }
 
 
-def _user_prompt(claims: Sequence[dict[str, Any]], eligible: Sequence[int]) -> str:
+def _user_prompt(
+    claims: Sequence[dict[str, Any]],
+    eligible: Sequence[int],
+    evidence: dict[str, dict[str, Any]] | None = None,
+) -> str:
     lines = []
     for index in eligible:
         claim = claims[index]
-        quotes = [
-            str(citation.get("quote") or "")
-            for citation in claim["citations"]
-            if isinstance(citation, dict)
-        ]
-        rendered = "\n".join(
-            f"quote {number}: {quote}" for number, quote in enumerate(quotes, start=1)
-        )
-        lines.append(f"[{index}] claim: {claim['text']}\n{rendered}\n")
+        rendered_quotes = []
+        for number, citation in enumerate(claim["citations"], start=1):
+            if not isinstance(citation, dict):
+                continue
+            quote = str(citation.get("quote") or "")
+            rendered_quotes.append(f"quote {number}: {quote}")
+            mapping = _table_mapping(citation, evidence or {})
+            if mapping:
+                rendered_quotes.append(f"quote {number} table mapping: {mapping}")
+        lines.append(f"[{index}] claim: {claim['text']}\n" + "\n".join(rendered_quotes) + "\n")
     return "\n".join(lines)
+
+
+_MODEL_HEADER_RE = re.compile(r"^\d+(?:\.\d+)?[BM]$", re.IGNORECASE)
+_LABEL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 /_-]*$")
+
+
+def _parse_table(text: str) -> tuple[list[str], list[tuple[str, list[str]]]] | None:
+    """Find a flattened table with a short model-size header.
+
+    PDF extraction often emits a table as one cell per line, losing the grid:
+    '8B / 70B / 405B / Layers / 32 / 80 / 126 ...'. We only need the
+    header and the row values to restore the column mapping for the verifier.
+    """
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for width in range(4, 1, -1):
+        for start in range(len(lines) - width + 1):
+            header = lines[start : start + width]
+            if not all(_MODEL_HEADER_RE.match(item) for item in header):
+                continue
+            rows = _parse_table_rows(lines[start + width :], width)
+            if len(rows) >= 2:
+                return header, rows
+    return None
+
+
+def _parse_table_rows(lines: Sequence[str], width: int) -> list[tuple[str, list[str]]]:
+    rows: list[tuple[str, list[str]]] = []
+    index = 0
+    while index < len(lines):
+        label = lines[index]
+        if not _LABEL_RE.match(label) or len(label) > 40:
+            break
+        values: list[str] = []
+        cursor = index + 1
+        while cursor < len(lines) and len(values) < width:
+            value = lines[cursor]
+            if values and _looks_like_label(value):
+                break
+            if len(value) > 40:
+                break
+            values.append(value)
+            cursor += 1
+        if not values:
+            break
+        rows.append((label, values))
+        index = cursor
+    return rows
+
+
+def _looks_like_label(value: str) -> bool:
+    return bool(_LABEL_RE.match(value)) and (" " in value or "/" in value)
+
+
+def _table_mapping(citation: dict[str, Any], evidence: dict[str, dict[str, Any]]) -> str:
+    chunk = evidence.get(str(citation.get("chunk_id") or ""))
+    quote = str(citation.get("quote") or "")
+    if not chunk or not quote:
+        return ""
+    table = _parse_table(str(chunk.get("text") or ""))
+    if table is None:
+        return ""
+    header, rows = table
+    normalized_quote = normalize_text(quote)
+    matched = [
+        (label, values)
+        for label, values in rows
+        if normalize_text(label) in normalized_quote
+    ]
+    if not matched:
+        return ""
+    parts = [f"columns: {' | '.join(header)}"]
+    for label, values in matched:
+        cells = [f"{value} ({column})" for value, column in zip(values, header)]
+        parts.append(f"{label}: {', '.join(cells)}")
+    return "; ".join(parts)
 
 
 def _parse_verdicts(data: Any) -> dict[int, dict[str, str]]:

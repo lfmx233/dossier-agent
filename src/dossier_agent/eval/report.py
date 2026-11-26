@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Sequence
 from datetime import datetime
-from typing import Any, Iterable, Sequence
+from typing import Any
 
 NEWLINE = chr(10)
 
@@ -178,7 +179,7 @@ def render_markdown(
         "- 正确率是固定 rubric judge 的 0/1/2 分均值；不是人工事实核查。",
         "- 引用支撑率只统计 status=supported 的引用；weak 是仅通过字面核验、未通过语义核验的引用。",
         "- 引用状态来自 claim 级判定，再复制给该 claim 的每条引用；一条 claim 附多条 quote 时，不能据此判断每条 quote 都独立支持。",
-        "- 表格类引用常是表格行片段，语义核验只看 quote，看不到列头；这类引用可能被判 weak，表格引用支撑率要结合原文看。",
+        "- 表格类引用常是表格行片段；verifier 会用同一 chunk 重建的列映射辅助列对齐，但映射不替代 quote 本身，表格引用仍要结合原文看。",
     ]
     if "a1" in configs:
         lines.append(
@@ -350,7 +351,7 @@ def _percentile(values: Sequence[int], pct: float) -> int | None:
     high = math.ceil(rank)
     if low == high:
         return ordered[low]
-    return int(round(ordered[low] + (ordered[high] - ordered[low]) * (rank - low)))
+    return round(ordered[low] + (ordered[high] - ordered[low]) * (rank - low))
 
 
 def _diff(left: float | None, right: float | None) -> float | None:
