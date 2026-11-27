@@ -26,6 +26,7 @@ RESULTS_PATH = PROJECT_ROOT / "eval" / "results" / "vector_retrieval.json"
 def run(
     k: int = 8,
     *,
+    pool_k: int = 30,
     out_path: Path | None = None,
     embedder: FastEmbedder | None = None,
 ) -> dict[str, Any]:
@@ -48,6 +49,8 @@ def run(
             "bm25_retrieve": {},
             "vector": {},
             "hybrid": {},
+            "bm25_body_30": {},
+            "union30": {},
         }
         for question in questions:
             if not question.get("answerable", True):
@@ -75,16 +78,41 @@ def run(
                     vector_model=embedder.name,
                 )
             ]
+            # union30 is a candidate pool, not a top-8 ranker: keep the BM25
+            # order first, then append dense-only hits. It must be scored at
+            # pool_k, otherwise the added candidates are invisible.
+            lexical_pool = [
+                row["chunk_id"]
+                for row in store.search(conn, query, "chunks_fts", k=pool_k)
+            ]
+            dense_pool = [
+                row["chunk_id"]
+                for row in store.vector_search(
+                    conn, vector, k=pool_k, model=embedder.name
+                )
+            ]
+            rankings["bm25_body_30"][qid] = lexical_pool
+            rankings["union30"][qid] = lexical_pool + [
+                chunk_id for chunk_id in dense_pool if chunk_id not in lexical_pool
+            ]
 
+        configs = {
+            name: score(questions, gold, per_question, k)
+            for name, per_question in rankings.items()
+            if name not in {"bm25_body_30", "union30"}
+        }
+        for name in ("bm25_body_30", "union30"):
+            configs[name] = {
+                **score(questions, gold, rankings[name], pool_k),
+                "k": pool_k,
+            }
         report: dict[str, Any] = {
             "k": k,
+            "pool_k": pool_k,
             "model": embedder.name,
             "dim": embedder.dim,
             "indexed": stats,
-            "configs": {
-                name: score(questions, gold, per_question, k)
-                for name, per_question in rankings.items()
-            },
+            "configs": configs,
             "per_question": [
                 {
                     "id": question["id"],
@@ -110,12 +138,17 @@ def run(
 
 
 def print_report(report: dict[str, Any]) -> None:
-    print(f"retrieval comparison @k={report['k']} model={report['model']}")
-    print(f"{'config':<16}{'hit@k':>8}{'recall@k':>10}{'mrr@k':>8}{'n':>5}")
+    print(
+        f"retrieval comparison top-{report['k']} / pool-{report['pool_k']}"
+        f" model={report['model']}"
+    )
+    print(f"{'config':<18}{'k':>4}{'hit':>8}{'recall':>9}{'mrr':>8}{'n':>5}")
     for name, metrics in report["configs"].items():
+        metric_k = metrics.get("k", report["k"])
         print(
-            f"{name:<16}{metrics['hit@k']:>8.3f}{metrics['recall@k']:>10.3f}"
-            f"{metrics['mrr@k']:>8.3f}{metrics['questions']:>5}"
+            f"{name:<18}{metric_k:>4}{metrics['hit@k']:>8.3f}"
+            f"{metrics['recall@k']:>9.3f}{metrics['mrr@k']:>8.3f}"
+            f"{metrics['questions']:>5}"
         )
 
 
@@ -124,7 +157,8 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--k", type=int, default=8)
+    parser.add_argument("--pool-k", dest="pool_k", type=int, default=30)
     parser.add_argument("--out", type=Path, default=RESULTS_PATH)
     args = parser.parse_args()
-    report = run(args.k, out_path=args.out)
+    report = run(args.k, pool_k=args.pool_k, out_path=args.out)
     print_report(report)

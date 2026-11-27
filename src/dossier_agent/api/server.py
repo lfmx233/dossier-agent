@@ -261,7 +261,7 @@ def create_app(
     db_path: Path | None = None,
     client_factory: Callable[[], Any] | None = None,
 ) -> FastAPI:
-    app = FastAPI(title="Dossier Agent", version="0.1.5")
+    app = FastAPI(title="Dossier Agent", version="0.1.6")
     manager = RunManager(db_path=db_path, client_factory=client_factory)
     app.state.manager = manager
     app.state.db_path = db_path

@@ -4,7 +4,7 @@
 
 Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档共 227 篇，加一篇 92 页论文，采集 228 个文件，解析后合计约 268 万字符。你用中文提问，它拆解问题、检索、逐条核对证据，给出带页码和章节的引用。进程被杀掉可以续跑，预算花完会停。
 
-> 状态：W9 完成。W4 的 30 题真机主评测 B0 43.3%、B1 78.3%、B2 91.7%；W5 修掉四道失败题后，B2 30 题到 100.0%（60/60），但引用支撑率从 90.3% 降到 79.0%；W6 补表格列对齐后 B2 仍 100.0%，引用回到 84.7%；W8 把 answerer 的 quote 扩到完整段落并收紧引用外限定词，B2 仍 100.0%，引用支撑率到 97.9%（139/142）。W9 实现 A4 向量通道（fastembed + bge-small-en-v1.5，2,726 个 chunk 向量），同批 30 题 A4 95.0% vs B2 100.0%，引用 97.2% vs 99.3%，检索 top-8 也低于 BM25；A4 保持可选、默认关闭。界面在真实 Chrome 里点过提交、SSE、刷新、记忆、反馈与取消；换目录、非可编辑安装、无 Ollama 的便携链路跑通。主报告 [eval/report.md](eval/report.md)，W5 复测 [eval/report_w5.md](eval/report_w5.md)，W6 复测 [eval/report_w6.md](eval/report_w6.md)，W8 复测 [eval/report_w8.md](eval/report_w8.md)，W9 的 A4 报告 [eval/report_w9.md](eval/report_w9.md)，消融 [eval/report_ablation.md](eval/report_ablation.md)，记录见 [docs/W9.md](docs/W9.md)、[docs/W8.md](docs/W8.md)、[docs/W7.md](docs/W7.md)、[docs/W6.md](docs/W6.md)、[docs/W5.md](docs/W5.md)、[docs/W4.md](docs/W4.md) 与 W0–W3 文档。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
+> 状态：W10 完成。W4 的 30 题真机主评测 B0 43.3%、B1 78.3%、B2 91.7%；W5 修掉四道失败题后，B2 30 题到 100.0%（60/60），但引用支撑率从 90.3% 降到 79.0%；W6 补表格列对齐后 B2 仍 100.0%，引用回到 84.7%；W8 把 answerer 的 quote 扩到完整段落并收紧引用外限定词，B2 仍 100.0%，引用支撑率到 97.9%（139/142）。W9 实现 A4 向量通道（fastembed + bge-small-en-v1.5，2,726 个 chunk 向量），同批 30 题 A4 95.0% vs B2 100.0%，引用 97.2% vs 99.3%，检索 top-8 也低于 BM25；A4 保持可选、默认关闭。W10 用干净库重跑 B2/A4 各 30 题，两套都是 98.3%，W9 的 A4 -5.0 pp 未复现；union30 复核确认没有补进 gold chunk，扩候选池不成立。界面在真实 Chrome 里点过提交、SSE、刷新、记忆、反馈与取消；换目录、非可编辑安装、无 Ollama 的便携链路跑通。主报告 [eval/report.md](eval/report.md)，W5 复测 [eval/report_w5.md](eval/report_w5.md)，W6 复测 [eval/report_w6.md](eval/report_w6.md)，W8 复测 [eval/report_w8.md](eval/report_w8.md)，W9 的 A4 报告 [eval/report_w9.md](eval/report_w9.md)，W10 稳定性复测 [eval/report_w10.md](eval/report_w10.md)，消融 [eval/report_ablation.md](eval/report_ablation.md)，记录见 [docs/W10.md](docs/W10.md)、[docs/W9.md](docs/W9.md)、[docs/W8.md](docs/W8.md)、[docs/W7.md](docs/W7.md)、[docs/W6.md](docs/W6.md)、[docs/W5.md](docs/W5.md)、[docs/W4.md](docs/W4.md) 与 W0–W3 文档。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
 
 ## 它要解决的三个问题
 
@@ -41,7 +41,7 @@ Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档
 
 ## 快速开始
 
-W9 完成后能跑通「中文问题 → 规划 → 检索 → 核验 → 回答/拒答」，kill 后 resume，以及 serve 起来的单页界面；前端已在真实 Chrome 里点过提交、SSE、刷新快照、记忆、反馈和取消。30 题真机主评测、W5 四题修复复测、W6 表格核验复测、W8 引用复测、W9 A4 向量对比与 a1/a2/a3 消融已完成，全量测试 123 passed。默认链路不依赖 Ollama；A4 是可选的本地 ONNX 向量通道，默认关闭，步骤见 [docs/W9.md](docs/W9.md)。没有 `DEEPSEEK_API_KEY` 时，规划走确定性路径，重排降级为 RRF 顺序，核验只做字面检查，链路仍然可跑；`eval report` 会拒绝生成假报告。
+W10 完成后能跑通「中文问题 → 规划 → 检索 → 核验 → 回答/拒答」，kill 后 resume，以及 serve 起来的单页界面；前端已在真实 Chrome 里点过提交、SSE、刷新快照、记忆、反馈和取消。30 题真机主评测、W5 四题修复复测、W6 表格核验复测、W8 引用复测、W9 A4 向量对比、W10 稳定性复测与 a1/a2/a3 消融已完成，全量测试 123 passed。默认链路不依赖 Ollama；A4 是可选的本地 ONNX 向量通道，默认关闭，步骤见 [docs/W9.md](docs/W9.md)。没有 `DEEPSEEK_API_KEY` 时，规划走确定性路径，重排降级为 RRF 顺序，核验只做字面检查，链路仍然可跑；`eval report` 会拒绝生成假报告。
 
 ```powershell
 python -m venv .venv
@@ -223,7 +223,8 @@ W9 把 PLAN 里一直没实现的 A4 补上了。后端不是 Ollama，而是 `f
 | BM25 + heading | 0.857 | 0.738 | 0.536 |
 | 纯向量 | 0.524 | 0.452 | 0.335 |
 | 混合（0.5 加权 RRF） | 0.810 | 0.714 | 0.387 |
-| union30（只扩候选池） | 0.905 | **0.881** | 0.684 |
+
+候选池另测（@30）：BM25 body top30 的 hit/recall/mrr 为 0.905/0.881/0.684；BM25 top30 + 向量 top30 去重后仍是 0.905/0.881/0.684。逐题比对，向量没有补进任何 gold chunk（新增 gold 为 0）。0.881 是 recall@30，不是 @8；W9 初稿曾把它写成 union30 的 @8 增益，复核后更正。
 
 30 题同批结果（[报告](eval/report_w9.md)，逐题 [rows_w9.jsonl](eval/results/rows_w9.jsonl)）：
 
@@ -232,9 +233,22 @@ W9 把 PLAN 里一直没实现的 A4 补上了。后端不是 Ollama，而是 `f
 | B2 | **100.0%（60/60）** | 99.3%（147/148） | 100%（5/5） | 100%（4/4） | $0.0024 | 6.9s / 10.8s |
 | A4 | 95.0%（57/60） | 97.2%（140/144） | 100%（5/5） | 100%（4/4） | $0.0024 | 7.2s / 11.6s |
 
-A4 的三分失在 cx-04、cx-07、cx-08 三道跨文档题；cross_doc 从 B2 的 100.0% 降到 81.2%。这不是“向量提升了正确率”的结果，而是负结果：稠密通道在 top-8 上不如精确词项，混合 RRF 也会把证据挤出 top-8。唯一正向信号是 union30 的 recall 0.881（BM25 top30 + 向量 top30 只扩候选池），但这条路径尚未接入 Agent，也没有 30 题复测，不能写成已完成。
+A4 的三分失在 cx-04、cx-07、cx-08 三道跨文档题；cross_doc 从 B2 的 100.0% 降到 81.2%。这不是“向量提升了正确率”的结果，而是负结果：稠密通道在 top-8 上不如精确词项，混合 RRF 也会把证据挤出 top-8。候选池复核也没有找到正向信号：BM25 top30 本身 recall 0.881，union30 没有补进任何 gold chunk。因此 A4 没有可宣称的收益。
 
-因此 A4 保持可选、默认关闭：`dossier run --vector`、前端复选框、`dossier eval report --configs a4` 都能复现；默认路径仍是 BM25，W8 的交付结果不受影响。B2 已 100.0%，单次 30 题也看不出统计显著差异；A4 的 -5.0 pp 只描述这批题。全量测试 123 passed。模型下载、建索引和评测命令见 [docs/W9.md](docs/W9.md)。
+因此 A4 保持可选、默认关闭：`dossier run --vector`、前端复选框、`dossier eval report --configs a4` 都能复现；默认路径仍是 BM25，W8 的交付结果不受影响。W9 单轮 A4 的 -5.0 pp 只描述这批题；W10 复测两套同为 98.3%，单轮差距没有复现，见下节。全量测试 123 passed。模型下载、建索引和评测命令见 [docs/W9.md](docs/W9.md)。
+
+### W10 稳定性复测：单轮差距没有复现
+
+W9 的 A4 结论有一半来自单轮分数。W10 从 W9 库复制出干净库（保留 2,726 个 chunk 和向量，清空 runs/steps/llm_calls/feedback，重置记忆 uses），把 B2 与 A4 各重跑 30 题；同时把 union30 的评分改到 @30，复核“扩候选池”的信号。
+
+| 配置 | W9 正确率 | W10 正确率 | 两轮极差 | W9 引用支撑 | W10 引用支撑 | W9 成本 | W10 成本 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| B2 | 100.0%（60/60） | 98.3%（59/60） | 1.7 pp | 99.3%（147/148） | 98.6%（137/139） | $0.0726 | $0.0764 |
+| A4 | 95.0%（57/60） | 98.3%（59/60） | 3.3 pp | 97.2%（140/144） | 97.9%（138/141） | $0.0735 | $0.0761 |
+
+W9 的 A4 - B2 是 -5.0 pp，W10 是 +0.0 pp。W10 两套配置都只错 cx-08；A4 在 W9 失分的 cx-04、cx-07 都回到 2 分，B2 的 cx-08 从 2 掉到 1。逐题引用 chunk 集合的 Jaccard：B2 0.804，A4 0.731；分数相同不代表证据路径相同。
+
+这不是“A4 变好了”，而是 30 题单轮正确率的分辨率不够：同一配置自己就会波动 1.7–3.3 pp，5.0 pp 的配置差换一轮就消失。A4 默认关闭的依据改为检索层——纯向量 top-8 0.524、混合 0.810，都低于 BM25 body 的 0.905，且 union30 没有补进任何 gold chunk；这些指标是确定性的，不随 LLM 采样变化。报告见 [eval/report_w10.md](eval/report_w10.md)，逐题 [rows_w10.jsonl](eval/results/rows_w10.jsonl)，记录见 [docs/W10.md](docs/W10.md)。
 
 ## 设计取舍
 
@@ -246,7 +260,7 @@ A4 的三分失在 cx-04、cx-07、cx-08 三道跨文档题；cross_doc 从 B2 �
 
 语料是英文，问题是中文，直接做 embedding 的跨语言召回并不稳。v1 的做法是让规划步骤把中文问题翻成英文检索词，再用 FTS5 的 BM25 召回；标题命中只在正文召回结果上加分，不单独占候选位；融合后由 LLM 重排。
 
-W9 把 A4 向量通道真正实现并评测了：本地 ONNX 模型、schema v5、加权 RRF，不再依赖 Ollama。结果是负的——纯向量 top-8 0.524、混合 0.810，都低于 BM25 body 的 0.905；30 题 A4 95.0% 也低于 B2 100.0%。所以它保持可选、默认关闭，而不是把默认检索换掉。向量唯一有信号的地方是 union30 候选池（recall 0.881），但这只是离线指标，尚未接入 Agent；等它接入并有 30 题结果，再谈是否转正。
+W9 把 A4 向量通道真正实现并评测了：本地 ONNX 模型、schema v5、加权 RRF，不再依赖 Ollama。结果是负的——纯向量 top-8 0.524、混合 0.810，都低于 BM25 body 的 0.905；W9 单轮 A4 95.0% 低于 B2 100.0%，W10 复测两者同为 98.3%，正确率差距未复现。候选池复核也没有增量：BM25 top30 的 recall 已是 0.881，union30 没补进任何 gold chunk。所以它保持可选、默认关闭，默认检索仍是 BM25。
 
 ### 引用必须绑定 span
 
@@ -260,7 +274,7 @@ W9 把 A4 向量通道真正实现并评测了：本地 ONNX 模型、schema v5�
 
 DeepSeek 按 token 计价，单价随官方调价和时段变化，这里按每百万输入 $0.15、输出 $0.6 的保守档估算，实际以账单为准。
 
-一次问答通常 3–7 次调用；W4 的 30 题主评测 B2 单题 $0.0024，三套配置合计约 $0.102，四套消融约 $0.264；W5 的 B2 复测单题 $0.0027、30 题合计 $0.0807；W6 的 B2 复测单题 $0.0029、30 题合计 $0.0875；W8 的 B2 复测单题 $0.0024、30 题合计 $0.0724；W9 的 B2+A4 两套 60 题合计 $0.1461。累计约 $0.752。预算上限按单题 $0.03 写死，超了就降级回答。
+一次问答通常 3–7 次调用；W4 的 30 题主评测 B2 单题 $0.0024，三套配置合计约 $0.102，四套消融约 $0.264；W5 的 B2 复测单题 $0.0027、30 题合计 $0.0807；W6 的 B2 复测单题 $0.0029、30 题合计 $0.0875；W8 的 B2 复测单题 $0.0024、30 题合计 $0.0724；W9 的 B2+A4 两套 60 题合计 $0.1461；W10 的 B2+A4 两套 60 题合计 $0.1525。累计约 $0.905。预算上限按单题 $0.03 写死，超了就降级回答。
 
 ## 目录
 
@@ -283,6 +297,7 @@ dossier-agent/
 │  ├─ W7.md                  # SSE 断线重放与可中断取消
 │  ├─ W8.md                  # 引用上下文扩展与 B2 复测
 │  ├─ W9.md                  # A4 向量通道、检索负结果与恢复语义
+│  ├─ W10.md                 # 评测稳定性复测与 union30 结论更正
 │  └─ assets/                # 真实浏览器截图
 ├─ eval/
 │  ├─ questions.jsonl        # 30 题，W0 产出
@@ -294,6 +309,7 @@ dossier-agent/
 │  ├─ report_w6.md           # W6 表格核验后的 B2 复测
 │  ├─ report_w8.md           # W8 引用扩展后的 B2 复测
 │  ├─ report_w9.md           # W9 A4 与同批 B2 对比
+│  ├─ report_w10.md          # W10 B2/A4 第二轮复测
 │  ├─ report_ablation.md     # 消融报告
 │  └─ results/               # 评测 JSONL，运行时生成
 ├─ src/dossier_agent/
@@ -327,6 +343,7 @@ dossier-agent/
 | W7 | 1 天 | SSE 断线重放与取消中断 | ✅ 2026-11-27，109 tests，真实 SSE 重放与慢 HTTP 取消验证，见 [docs/W7.md](docs/W7.md)；tag v0.1.3 仅在本地 |
 | W8 | 1 天 | quote 上下文扩展与引用复测 | ✅ 2026-11-27，B2 100.0%，引用 97.9%，115 tests，见 [docs/W8.md](docs/W8.md)；tag v0.1.4 仅在本地 |
 | W9 | 1 天 | A4 向量通道、检索对比、恢复语义 | ✅ 2026-11-27，A4 95.0% vs B2 100.0%，检索 top-8 低于 BM25，123 tests，见 [docs/W9.md](docs/W9.md)；tag v0.1.5 仅在本地 |
+| W10 | 1 天 | 评测稳定性复测、union30 结论更正 | ✅ 2026-11-27，B2/A4 均 98.3%，单轮 -5.0 pp 未复现；union30 无增量；123 tests，见 [docs/W10.md](docs/W10.md)；tag v0.1.6 仅在本地 |
 
 ## 不做
 
