@@ -6,6 +6,8 @@ Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档
 
 > 状态：W10 完成。W4 的 30 题真机主评测 B0 43.3%、B1 78.3%、B2 91.7%；W5 修掉四道失败题后，B2 30 题到 100.0%（60/60），但引用支撑率从 90.3% 降到 79.0%；W6 补表格列对齐后 B2 仍 100.0%，引用回到 84.7%；W8 把 answerer 的 quote 扩到完整段落并收紧引用外限定词，B2 仍 100.0%，引用支撑率到 97.9%（139/142）。W9 实现 A4 向量通道（fastembed + bge-small-en-v1.5，2,726 个 chunk 向量），同批 30 题 A4 95.0% vs B2 100.0%，引用 97.2% vs 99.3%，检索 top-8 也低于 BM25；A4 保持可选、默认关闭。W10 用干净库重跑 B2/A4 各 30 题，两套都是 98.3%，W9 的 A4 -5.0 pp 未复现；union30 复核确认没有补进 gold chunk，扩候选池不成立。界面在真实 Chrome 里点过提交、SSE、刷新、记忆、反馈与取消；换目录、非可编辑安装、无 Ollama 的便携链路跑通。主报告 [eval/report.md](eval/report.md)，W5 复测 [eval/report_w5.md](eval/report_w5.md)，W6 复测 [eval/report_w6.md](eval/report_w6.md)，W8 复测 [eval/report_w8.md](eval/report_w8.md)，W9 的 A4 报告 [eval/report_w9.md](eval/report_w9.md)，W10 稳定性复测 [eval/report_w10.md](eval/report_w10.md)，消融 [eval/report_ablation.md](eval/report_ablation.md)，记录见 [docs/W10.md](docs/W10.md)、[docs/W9.md](docs/W9.md)、[docs/W8.md](docs/W8.md)、[docs/W7.md](docs/W7.md)、[docs/W6.md](docs/W6.md)、[docs/W5.md](docs/W5.md)、[docs/W4.md](docs/W4.md) 与 W0–W3 文档。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
 
+仓库：[github.com/lfmx233/dossier-agent](https://github.com/lfmx233/dossier-agent)（公开，SSH remote；tag v0.1.0–v0.1.6 已推送）。W4–W9 文档中的“仅在本地/未推送”记录的是当时状态。
+
 ## 它要解决的三个问题
 
 **检索回来的内容凭什么信。** 常见 RAG demo 把 top-k 拼进 prompt 就完事，答错了也看不出来。这里每条结论都要绑定一段原文，引用里带文档名、页码、章节路径和原句；程序先做字符串核对，再让模型判断蕴含关系，对不上的结论不输出。
@@ -338,12 +340,12 @@ dossier-agent/
 | W2 | 5 天 | Agent 主循环、核验、拒答、预算、断点 | ✅ 2026-11-25，见 [docs/W2.md](docs/W2.md)；真机语义核验已跑 |
 | W3 | 5 天 | 记忆、API、前端、评测与消融 | ✅ 2026-11-26，主评测与消融出数，见 [docs/W3.md](docs/W3.md) |
 | W4 | 3 天 | 打磨、文档、便携验证 | ✅ 2026-11-26，换目录装通，见 [docs/W4.md](docs/W4.md)；演示录屏已补（真实操作 + 静态卡） |
-| W5 | 1 天 | 修 cx-07/cx-02/cx-06/cx-05，B2 复测 | ✅ 2026-11-26，B2 100.0%，引用 79.0%，见 [docs/W5.md](docs/W5.md)；tag v0.1.1 仅在本地 |
-| W6 | 1 天 | 修表格引用的列对齐，B2 复测 | ✅ 2026-11-27，B2 100.0%，引用 84.7%，表格 100%，见 [docs/W6.md](docs/W6.md)；tag v0.1.2 仅在本地 |
-| W7 | 1 天 | SSE 断线重放与取消中断 | ✅ 2026-11-27，109 tests，真实 SSE 重放与慢 HTTP 取消验证，见 [docs/W7.md](docs/W7.md)；tag v0.1.3 仅在本地 |
-| W8 | 1 天 | quote 上下文扩展与引用复测 | ✅ 2026-11-27，B2 100.0%，引用 97.9%，115 tests，见 [docs/W8.md](docs/W8.md)；tag v0.1.4 仅在本地 |
-| W9 | 1 天 | A4 向量通道、检索对比、恢复语义 | ✅ 2026-11-27，A4 95.0% vs B2 100.0%，检索 top-8 低于 BM25，123 tests，见 [docs/W9.md](docs/W9.md)；tag v0.1.5 仅在本地 |
-| W10 | 1 天 | 评测稳定性复测、union30 结论更正 | ✅ 2026-11-27，B2/A4 均 98.3%，单轮 -5.0 pp 未复现；union30 无增量；123 tests，见 [docs/W10.md](docs/W10.md)；tag v0.1.6 仅在本地 |
+| W5 | 1 天 | 修 cx-07/cx-02/cx-06/cx-05，B2 复测 | ✅ 2026-11-26，B2 100.0%，引用 79.0%，见 [docs/W5.md](docs/W5.md)；tag v0.1.1 已推送 |
+| W6 | 1 天 | 修表格引用的列对齐，B2 复测 | ✅ 2026-11-27，B2 100.0%，引用 84.7%，表格 100%，见 [docs/W6.md](docs/W6.md)；tag v0.1.2 已推送 |
+| W7 | 1 天 | SSE 断线重放与取消中断 | ✅ 2026-11-27，109 tests，真实 SSE 重放与慢 HTTP 取消验证，见 [docs/W7.md](docs/W7.md)；tag v0.1.3 已推送 |
+| W8 | 1 天 | quote 上下文扩展与引用复测 | ✅ 2026-11-27，B2 100.0%，引用 97.9%，115 tests，见 [docs/W8.md](docs/W8.md)；tag v0.1.4 已推送 |
+| W9 | 1 天 | A4 向量通道、检索对比、恢复语义 | ✅ 2026-11-27，A4 95.0% vs B2 100.0%，检索 top-8 低于 BM25，123 tests，见 [docs/W9.md](docs/W9.md)；tag v0.1.5 已推送 |
+| W10 | 1 天 | 评测稳定性复测、union30 结论更正 | ✅ 2026-11-27，B2/A4 均 98.3%，单轮 -5.0 pp 未复现；union30 无增量；123 tests，见 [docs/W10.md](docs/W10.md)；tag v0.1.6 已推送 |
 
 ## 不做
 
