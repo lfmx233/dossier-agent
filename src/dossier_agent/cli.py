@@ -106,6 +106,81 @@ def cmd_index_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_index_embed(args: argparse.Namespace) -> int:
+    import os
+    from datetime import datetime, timezone
+
+    from .index import store
+    from .retrieval.embed import EmbeddingError, batched, embedding_input, get_embedder
+
+    if args.backend:
+        os.environ["DOSSIER_EMBED_BACKEND"] = args.backend
+    if args.model:
+        os.environ["DOSSIER_EMBED_MODEL"] = args.model
+    if args.model_path:
+        os.environ["DOSSIER_EMBED_MODEL_PATH"] = args.model_path
+    if args.cache_dir:
+        os.environ["DOSSIER_EMBED_CACHE"] = args.cache_dir
+    if args.threads:
+        os.environ["DOSSIER_EMBED_THREADS"] = str(args.threads)
+    try:
+        embedder = get_embedder(required=True)
+    except EmbeddingError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    assert embedder is not None
+    conn = store.connect()
+    try:
+        chunks = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT chunk_id, title, heading, text FROM chunks ORDER BY doc_id, ordinal"
+            ).fetchall()
+        ]
+        if args.limit:
+            chunks = chunks[: args.limit]
+        if args.force:
+            conn.execute("DELETE FROM chunk_embeddings WHERE model = ?", (embedder.name,))
+            conn.commit()
+        existing = {
+            str(row["chunk_id"])
+            for row in conn.execute(
+                "SELECT chunk_id FROM chunk_embeddings WHERE model = ?", (embedder.name,)
+            ).fetchall()
+        }
+        todo = [chunk for chunk in chunks if chunk["chunk_id"] not in existing]
+        print(
+            f"[embed] model={embedder.name} dim={embedder.dim} chunks={len(chunks):,}"
+            f" existing={len(chunks) - len(todo):,} todo={len(todo):,}"
+        )
+        created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        written = 0
+        for batch in batched(todo, args.batch_size):
+            texts = [embedding_input(chunk) for chunk in batch]
+            vectors = embedder.embed_passages(texts)
+            written += store.put_embeddings(
+                conn,
+                [
+                    {"chunk_id": chunk["chunk_id"], "vector": vector}
+                    for chunk, vector in zip(batch, vectors)
+                ],
+                model=embedder.name,
+                created_at=created_at,
+            )
+            print(f"[embed] {written:,}/{len(todo):,}")
+    except (EmbeddingError, ValueError, FileNotFoundError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    finally:
+        info = store.embedding_stats(conn)
+        conn.close()
+    print(
+        f"[embed] done total={info['total']:,} models="
+        + ", ".join(f"{item['model']}({item['n']:,})" for item in info["models"])
+    )
+    return 0
+
+
 def cmd_ask(args: argparse.Namespace) -> int:
     from .ask import ask
 
@@ -161,6 +236,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     from .agent.planner import PlannerError
     from .agent.runner import AgentRunner
     from .llm.client import LLMError
+    from .retrieval.embed import EmbeddingError
 
     try:
         result = AgentRunner(
@@ -168,8 +244,9 @@ def cmd_run(args: argparse.Namespace) -> int:
             use_rerank=not args.no_rerank,
             budget_usd=args.budget_usd,
             max_calls=args.max_calls,
+            use_vector=args.vector,
         ).start(args.question)
-    except (FileNotFoundError, ValueError, PlannerError, LLMError, KeyError) as exc:
+    except (FileNotFoundError, ValueError, PlannerError, LLMError, KeyError, EmbeddingError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     return _print_run(result, as_json=args.json)
@@ -179,13 +256,15 @@ def cmd_resume(args: argparse.Namespace) -> int:
     from .agent.planner import PlannerError
     from .agent.runner import AgentRunner
     from .llm.client import LLMError
+    from .retrieval.embed import EmbeddingError
 
     try:
         result = AgentRunner(
             search_query=args.en_query,
             use_rerank=not args.no_rerank,
+            use_vector=args.vector,
         ).resume(args.run_id, answer=args.answer)
-    except (FileNotFoundError, ValueError, PlannerError, LLMError, KeyError) as exc:
+    except (FileNotFoundError, ValueError, PlannerError, LLMError, KeyError, EmbeddingError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     return _print_run(result, as_json=args.json)
@@ -496,6 +575,16 @@ def build_parser() -> argparse.ArgumentParser:
     index_sub = index.add_subparsers(dest="index_command", required=True)
     index_build = index_sub.add_parser("build", help="build the index from chunks.jsonl")
     index_build.set_defaults(func=cmd_index_build)
+    index_embed = index_sub.add_parser("embed", help="build optional A4 chunk embeddings")
+    index_embed.add_argument("--backend", default=None, help="embedding backend (fastembed)")
+    index_embed.add_argument("--model", default=None, help="embedding model name")
+    index_embed.add_argument("--model-path", dest="model_path", default=None, help="local ONNX snapshot")
+    index_embed.add_argument("--cache-dir", dest="cache_dir", default=None)
+    index_embed.add_argument("--threads", type=int, default=None)
+    index_embed.add_argument("--batch-size", dest="batch_size", type=int, default=32)
+    index_embed.add_argument("--force", action="store_true", help="rebuild embeddings for this model")
+    index_embed.add_argument("--limit", type=int, default=None)
+    index_embed.set_defaults(func=cmd_index_embed)
 
     ask = sub.add_parser("ask", help="ask one question against the index")
     ask.add_argument("question")
@@ -526,7 +615,7 @@ def build_parser() -> argparse.ArgumentParser:
     answer.set_defaults(func=cmd_eval_answer)
 
     report = ev_sub.add_parser("report", help="run 30 questions and write eval/report.md")
-    report.add_argument("--configs", default="b0,b1,b2", help="comma-separated b0,b1,b2,a1,a2,a3")
+    report.add_argument("--configs", default="b0,b1,b2", help="comma-separated b0,b1,b2,a1,a2,a3,a4")
     report.add_argument("--limit", type=int, default=None)
     report.add_argument("--question-id", dest="question_id", default=None)
     report.add_argument("--no-judge", action="store_true", help="skip the judge and score columns")
@@ -542,6 +631,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--no-rerank", action="store_true")
     run_parser.add_argument("--budget-usd", dest="budget_usd", type=float, default=None)
     run_parser.add_argument("--max-calls", dest="max_calls", type=int, default=14)
+    run_parser.add_argument("--vector", action="store_true", help="enable the optional dense channel")
     run_parser.add_argument("--json", action="store_true")
     run_parser.set_defaults(func=cmd_run)
 
@@ -550,6 +640,7 @@ def build_parser() -> argparse.ArgumentParser:
     resume_parser.add_argument("--answer", help="answer to a clarification question")
     resume_parser.add_argument("--en-query", dest="en_query", default=None)
     resume_parser.add_argument("--no-rerank", action="store_true")
+    resume_parser.add_argument("--vector", action="store_true", help="enable the optional dense channel")
     resume_parser.add_argument("--json", action="store_true")
     resume_parser.set_defaults(func=cmd_resume)
 

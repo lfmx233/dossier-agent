@@ -136,6 +136,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
         <div><label for="maxCalls">最大调用</label><input id="maxCalls" type="number" min="1" max="50" value="14"></div>
       </div>
       <label class="row" style="margin-top:10px; color:var(--muted)"><input id="noRerank" type="checkbox" style="width:auto"> <span>跳过 LLM 重排</span></label>
+      <label class="row" style="margin-top:6px; color:var(--muted)"><input id="useVector" type="checkbox" style="width:auto"> <span>启用向量召回（A4）</span></label>
       <button id="startBtn" type="submit" style="width:100%; margin-top:12px">开始研究</button>
     </form>
     <h2 style="margin-top:22px">History / 最近</h2>
@@ -472,6 +473,7 @@ $("runForm").addEventListener("submit", async function (event) {
     question: question,
     en_query: $("enQuery").value.trim() || null,
     no_rerank: $("noRerank").checked,
+    use_vector: $("useVector").checked,
     budget_usd: Number($("budget").value) || 0.03,
     max_calls: Number($("maxCalls").value) || 14
   };

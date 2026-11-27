@@ -237,6 +237,53 @@ def test_clarification_then_resume(tmp_path):
     assert second["claims"][0]["status"] == "supported"
 
 
+class FakeEmbedder:
+    name = "fake-embed"
+    dim = 2
+
+    def embed_query(self, text):
+        return [1.0, 0.0]
+
+    def embed_passages(self, texts):
+        return [[1.0, 0.0] for _ in texts]
+
+
+def test_clarification_resume_restores_vector_flag(tmp_path, monkeypatch):
+    fake = FakeAgentLLM(clarify_on_first=True)
+    runner = AgentRunner(
+        db_path=_db(tmp_path),
+        client=fake,
+        use_rerank=False,
+        use_vector=True,
+        embedder=FakeEmbedder(),
+    )
+    first = runner.start("状态怎么保存？")
+    assert first["mode"] == "clarify"
+
+    conn = store.connect(runner.db_path)
+    saved = get_run(conn, first["run_id"])
+    conn.close()
+    assert saved["state"]["use_vector"] is True
+
+    loaded = []
+
+    def fake_get_embedder(*, required=False):
+        loaded.append(required)
+        return FakeEmbedder()
+
+    monkeypatch.setattr(runner_module, "get_embedder", fake_get_embedder)
+    resumed = AgentRunner(
+        db_path=runner.db_path,
+        client=FakeAgentLLM(),
+        search_query=None,
+        use_rerank=False,
+    )
+    second = resumed.resume(first["run_id"], answer="LangGraph")
+    assert second["mode"] == "agent"
+    assert loaded == [True]
+    assert resumed.use_vector is True
+
+
 def test_budget_stop_returns_partial_evidence(tmp_path):
     result = AgentRunner(
         db_path=_db(tmp_path),

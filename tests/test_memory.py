@@ -10,15 +10,15 @@ def _conn(tmp_path):
     return store.connect(tmp_path / "memory.sqlite")
 
 
-def test_schema_v4_has_memory_and_feedback(tmp_path):
+def test_schema_v5_has_memory_feedback_and_embeddings(tmp_path):
     conn = _conn(tmp_path)
     try:
-        assert store.schema_version(conn) == 4
+        assert store.schema_version(conn) == 5
         tables = {
             row["name"]
             for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
-        assert {"memories", "feedback"} <= tables
+        assert {"memories", "feedback", "chunk_embeddings"} <= tables
     finally:
         conn.close()
 

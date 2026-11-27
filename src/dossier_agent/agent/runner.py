@@ -17,6 +17,7 @@ from ..citations import extractive_answer, source_label
 from ..config import get_settings
 from ..index import store
 from ..llm.client import LLMClient
+from ..retrieval.embed import get_embedder
 from . import answerer, memory, planner, retriever, verifier
 from .llm import BudgetedLLM
 from .state import (
@@ -51,6 +52,9 @@ class AgentRunner:
         write_memory: bool = True,
         use_memory: bool = True,
         plan_with_query: bool = False,
+        use_vector: bool = False,
+        embedder: Any = None,
+        vector_weight: float = 0.5,
     ) -> None:
         self.db_path = db_path or get_settings().db_path
         self.client = client if client is not None else LLMClient()
@@ -66,6 +70,14 @@ class AgentRunner:
         self.verify_semantics = verify_semantics
         self.write_memory = write_memory
         self.use_memory = use_memory
+        self.use_vector = use_vector
+        self.vector_weight = vector_weight
+        if embedder is None and use_vector:
+            embedder = get_embedder(required=True)
+        elif embedder is not None and not use_vector:
+            use_vector = True
+        self.embedder = embedder
+        self.use_vector = use_vector
 
     def cancel(self) -> None:
         """Interrupt an in-flight HTTP request, not just the next phase.
@@ -93,6 +105,7 @@ class AgentRunner:
                 max_input_tokens=self.max_input_tokens,
                 max_wall_s=self.max_wall_s,
             )
+            ctx.state.use_vector = bool(self.use_vector)
             return self._run(ctx)
         finally:
             conn.close()
@@ -109,6 +122,16 @@ class AgentRunner:
                 if not answer:
                     return row["answer"] or {"mode": "clarify"}
             ctx = RunContext.load(conn, run_id)
+            # A clarification pause used to lose the vector channel: the
+            # resume API only carries the answer, so the retry silently fell
+            # back to lexical search. Restore the flag from the saved state.
+            if ctx.state.use_vector and not self.use_vector:
+                if self.embedder is None:
+                    self.embedder = get_embedder(required=True)
+                self.use_vector = True
+            if self.use_vector and not ctx.state.use_vector:
+                ctx.state.use_vector = True
+                ctx.save()
             if answer:
                 ctx.state.clarification_answer = answer
                 ctx.state.clarification_needed = False
@@ -278,7 +301,11 @@ class AgentRunner:
         llm = self._llm(ctx)
         result = ctx.step(
             f"retrieve_r{state.round_no}",
-            {"queries": queries, "round": state.round_no},
+            {
+                "queries": queries,
+                "round": state.round_no,
+                "vector": self.use_vector,
+            },
             lambda: retriever.gather(
                 ctx.conn,
                 queries,
@@ -287,6 +314,8 @@ class AgentRunner:
                 top_k=8,
                 use_rerank=self.use_rerank,
                 llm=llm,
+                embedder=self.embedder if self.use_vector else None,
+                vector_weight=self.vector_weight,
             ),
         ).output
         self._emit_step(ctx, f"retrieve_r{state.round_no}")
@@ -305,6 +334,7 @@ class AgentRunner:
             queries=list(queries),
             candidates=len(candidates),
             selected=len(state.selected_ids),
+            vector=result.get("vector") or {},
             warnings=list(result.get("warnings") or []),
         )
         if not candidates:

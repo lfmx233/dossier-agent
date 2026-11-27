@@ -13,8 +13,11 @@ quotes it.
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
+import sys
+from array import array
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
@@ -101,6 +104,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_llm_request ON llm_calls(run_id, request_h
 CREATE INDEX IF NOT EXISTS idx_llm_run ON llm_calls(run_id, created_at);
 """
 
+SCHEMA_V5 = """
+CREATE TABLE IF NOT EXISTS chunk_embeddings (
+    chunk_id TEXT PRIMARY KEY,
+    model TEXT NOT NULL,
+    dim INTEGER NOT NULL,
+    vector BLOB NOT NULL,
+    norm REAL NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_embeddings_model ON chunk_embeddings(model);
+"""
+
 SCHEMA_V4 = """
 CREATE TABLE IF NOT EXISTS memories (
     id TEXT PRIMARY KEY,
@@ -130,6 +145,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (2, SCHEMA_V2),
     (3, SCHEMA_V3),
     (4, SCHEMA_V4),
+    (5, SCHEMA_V5),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 SCHEMA = SCHEMA_V1
@@ -176,6 +192,13 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     return conn
 
 
+def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
+    ).fetchone()
+    return row is not None
+
+
 def build_index(chunks: Iterable[dict[str, Any]], conn: sqlite3.Connection | None = None) -> int:
     own = conn is None
     conn = conn or connect()
@@ -183,6 +206,10 @@ def build_index(chunks: Iterable[dict[str, Any]], conn: sqlite3.Connection | Non
         conn.execute("DELETE FROM chunks")
         conn.execute("DELETE FROM chunks_fts")
         conn.execute("DELETE FROM headings_fts")
+        # W0-era tests create only SCHEMA_V1 before calling build_index, so
+        # do not assume the optional embedding table exists.
+        if _table_exists(conn, "chunk_embeddings"):
+            conn.execute("DELETE FROM chunk_embeddings")
         rows = [
             (
                 c["chunk_id"], c["doc_id"], c["source_id"], c["path"], c["title"],
@@ -286,17 +313,159 @@ def search(
     return [dict(row) for row in rows]
 
 
-def rrf(lists: list[list[dict[str, Any]]], k: int = RRF_K) -> list[dict[str, Any]]:
-    """Reciprocal rank fusion. Ties keep first-seen order (stable sort)."""
+def rrf(
+    lists: list[list[dict[str, Any]]],
+    k: int = RRF_K,
+    weights: Sequence[float] | None = None,
+) -> list[dict[str, Any]]:
+    """Weighted reciprocal rank fusion. Ties keep first-seen order."""
+    if weights is not None and len(weights) != len(lists):
+        raise ValueError("weights must match the number of rankings")
     scores: dict[str, float] = {}
-    for ranking in lists:
+    for index, ranking in enumerate(lists):
+        weight = float(weights[index]) if weights is not None else 1.0
         for rank, row in enumerate(ranking, start=1):
             chunk_id = row["chunk_id"]
-            scores[chunk_id] = scores.get(chunk_id, 0.0) + 1.0 / (k + rank)
+            scores[chunk_id] = scores.get(chunk_id, 0.0) + weight / (k + rank)
     return [
         {"chunk_id": chunk_id, "score": score}
         for chunk_id, score in sorted(scores.items(), key=lambda item: -item[1])
     ]
+
+
+def pack_vector(values: Sequence[float]) -> bytes:
+    """Pack a float32 vector without a NumPy runtime dependency."""
+    data = array("f", (float(value) for value in values))
+    if sys.byteorder != "little":
+        data.byteswap()
+    return data.tobytes()
+
+
+def unpack_vector(blob: bytes, dim: int | None = None) -> list[float]:
+    data = array("f")
+    data.frombytes(blob)
+    if sys.byteorder != "little":
+        data.byteswap()
+    values = data.tolist()
+    if dim is not None and len(values) != dim:
+        raise ValueError(f"embedding dim {len(values)} does not match stored dim {dim}")
+    return values
+
+
+def vector_norm(values: Sequence[float]) -> float:
+    return math.sqrt(sum(float(value) * float(value) for value in values))
+
+
+def cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
+    if len(a) != len(b):
+        raise ValueError("vectors must have the same dimension")
+    dot = sum(float(x) * float(y) for x, y in zip(a, b))
+    norm = vector_norm(a) * vector_norm(b)
+    return dot / norm if norm else 0.0
+
+
+def put_embeddings(
+    conn: sqlite3.Connection,
+    records: Iterable[dict[str, Any]],
+    *,
+    model: str,
+    created_at: str,
+) -> int:
+    """Insert or replace normalized chunk embeddings for one model."""
+    rows = []
+    for record in records:
+        values = [float(value) for value in record["vector"]]
+        norm = vector_norm(values)
+        if not values or norm == 0.0:
+            raise ValueError(f"empty or zero embedding for {record.get('chunk_id')}")
+        unit = [value / norm for value in values]
+        rows.append(
+            (
+                str(record["chunk_id"]),
+                model,
+                len(unit),
+                pack_vector(unit),
+                1.0,
+                created_at,
+            )
+        )
+    if not rows:
+        return 0
+    conn.executemany(
+        "INSERT INTO chunk_embeddings (chunk_id, model, dim, vector, norm, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT(chunk_id) DO UPDATE SET model = excluded.model,"
+        " dim = excluded.dim, vector = excluded.vector, norm = excluded.norm,"
+        " created_at = excluded.created_at",
+        rows,
+    )
+    conn.commit()
+    return len(rows)
+
+
+def vector_search(
+    conn: sqlite3.Connection,
+    query_vector: Sequence[float],
+    *,
+    k: int = 30,
+    model: str | None = None,
+) -> list[dict[str, Any]]:
+    """Brute-force cosine search over the optional chunk_embeddings table.
+
+    The corpus is 2.7k chunks, so a scan is cheaper and simpler than an ANN
+    index. Vectors are stored L2-normalized; the dot product is the cosine.
+    """
+    if not _table_exists(conn, "chunk_embeddings"):
+        return []
+    selected = model
+    if not selected:
+        row = conn.execute(
+            "SELECT model, COUNT(*) AS n FROM chunk_embeddings"
+            " GROUP BY model ORDER BY n DESC, model LIMIT 1"
+        ).fetchone()
+        selected = str(row["model"]) if row else None
+    if not selected:
+        return []
+    query = [float(value) for value in query_vector]
+    qnorm = vector_norm(query)
+    if not query or qnorm == 0.0:
+        return []
+    query = [value / qnorm for value in query]
+    rows = conn.execute(
+        "SELECT chunk_id, dim, vector FROM chunk_embeddings WHERE model = ?",
+        (selected,),
+    ).fetchall()
+    scored: list[dict[str, Any]] = []
+    for row in rows:
+        dim = int(row["dim"])
+        if dim != len(query):
+            continue
+        values = unpack_vector(row["vector"], dim)
+        score = sum(a * b for a, b in zip(query, values))
+        scored.append(
+            {
+                "chunk_id": row["chunk_id"],
+                "score": score,
+                "vector_score": score,
+                "vector_model": selected,
+            }
+        )
+    scored.sort(key=lambda item: (-item["score"], str(item["chunk_id"])))
+    return scored[:k]
+
+
+def embedding_stats(conn: sqlite3.Connection) -> dict[str, Any]:
+    if not _table_exists(conn, "chunk_embeddings"):
+        return {"table": False, "models": [], "total": 0}
+    rows = conn.execute(
+        "SELECT model, COUNT(*) AS n, MIN(dim) AS dim, MAX(dim) AS max_dim"
+        " FROM chunk_embeddings GROUP BY model ORDER BY model"
+    ).fetchall()
+    return {
+        "table": True,
+        "models": [dict(row) for row in rows],
+        "total": sum(int(row["n"]) for row in rows),
+    }
 
 
 def retrieve(
@@ -305,17 +474,24 @@ def retrieve(
     k: int = 30,
     pool: int = 40,
     heading_weight: float = 0.15,
+    query_vectors: Sequence[Sequence[float]] | None = None,
+    vector_weight: float = 0.5,
+    vector_model: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Retrieve candidates with body BM25 plus a bounded heading bonus.
+    """Retrieve candidates from BM25 and, optionally, a dense channel.
 
     Heading matches only reorder chunks that body search already found, so
-    a heading never adds a candidate on its own. Multiple queries are
-    merged with RRF, which is what the planner emits in W2.
+    a heading never adds a candidate on its own. Each planner query keeps
+    its lexical ranking; a query vector adds a parallel dense ranking and
+    the two are merged with weighted RRF. Without query_vectors this is the
+    W1/W8 lexical path, unchanged.
     """
     if isinstance(queries, str):
         queries = [queries]
+    vectors = list(query_vectors or [])
     rankings: list[list[dict[str, Any]]] = []
-    for query in queries:
+    weights: list[float] = []
+    for index, query in enumerate(queries):
         body = search(conn, query, "chunks_fts", k=pool)
         headings = search(conn, query, "headings_fts", k=pool)
         heading_rank = {row["chunk_id"]: rank for rank, row in enumerate(headings, start=1)}
@@ -338,18 +514,28 @@ def retrieve(
         # before fusion; otherwise the bonus would be computed and discarded.
         ranking.sort(key=lambda item: -item["score"])
         rankings.append(ranking)
-    fused = rrf(rankings)
+        weights.append(1.0)
+        if index < len(vectors):
+            dense = vector_search(
+                conn, vectors[index], k=pool, model=vector_model
+            )
+            for item in dense:
+                item.setdefault("bm25", 0.0)
+            if dense:
+                rankings.append(dense)
+                weights.append(float(vector_weight))
+    fused = rrf(rankings, weights=weights)
     details: dict[str, dict[str, Any]] = {}
     for ranking in rankings:
         for item in ranking:
-            details.setdefault(item["chunk_id"], item)
+            detail = details.setdefault(item["chunk_id"], {})
+            for key in ("bm25", "heading_rank", "vector_score", "vector_model"):
+                if key in item and key not in detail:
+                    detail[key] = item[key]
     merged: list[dict[str, Any]] = []
     for item in fused[:k]:
-        row = dict(item)
-        detail = details.get(item["chunk_id"])
-        if detail:
-            row["bm25"] = detail["bm25"]
-            row["heading_rank"] = detail["heading_rank"]
+        row = {"chunk_id": item["chunk_id"], "score": item["score"]}
+        row.update(details.get(item["chunk_id"], {}))
         merged.append(row)
     return merged
 

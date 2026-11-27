@@ -214,3 +214,62 @@ def test_reading_context_is_ordered_and_capped(tmp_path):
     context = store.reading_context(conn, ["c-002"], max_chunks=4)
     assert [row["chunk_id"] for row in context] == ["c-001", "c-002", "c-003"]
     assert context[1]["expanded"] is False
+
+
+def test_embedding_roundtrip_and_cosine_search(tmp_path):
+    conn = store.connect(tmp_path / "vectors.sqlite")
+    try:
+        store.build_index(_chunks(), conn)
+        store.put_embeddings(
+            conn,
+            [
+                {"chunk_id": "a-000", "vector": [1.0, 0.0, 0.0]},
+                {"chunk_id": "b-000", "vector": [0.0, 1.0, 0.0]},
+            ],
+            model="fake-3d",
+            created_at="2026-01-01T00:00:00+00:00",
+        )
+        rows = store.vector_search(conn, [0.9, 0.1, 0.0], k=2, model="fake-3d")
+        assert [row["chunk_id"] for row in rows] == ["a-000", "b-000"]
+        assert rows[0]["vector_score"] > rows[1]["vector_score"]
+        assert store.embedding_stats(conn)["total"] == 2
+        assert store.unpack_vector(store.pack_vector([1.5, -2.0]), 2) == [1.5, -2.0]
+    finally:
+        conn.close()
+
+
+def test_retrieve_dense_channel_adds_candidates_beyond_bm25(tmp_path):
+    conn = store.connect(tmp_path / "dense.sqlite")
+    try:
+        store.build_index(_chunks(), conn)
+        store.put_embeddings(
+            conn,
+            [
+                {"chunk_id": "a-000", "vector": [1.0, 0.0]},
+                {"chunk_id": "b-000", "vector": [0.0, 1.0]},
+            ],
+            model="fake-2d",
+            created_at="2026-01-01T00:00:00+00:00",
+        )
+        # "persistence" has no lexical match in either chunk; only the dense
+        # ranking can return b-000, and retrieve must not drop it.
+        rows = store.retrieve(
+            conn,
+            "persistence",
+            k=5,
+            query_vectors=[[0.0, 1.0]],
+            vector_model="fake-2d",
+        )
+        assert rows and rows[0]["chunk_id"] == "b-000"
+        assert rows[0]["vector_score"] == 1.0
+        assert rows[0]["bm25"] == 0
+    finally:
+        conn.close()
+
+
+def test_rrf_weights_can_prioritise_one_channel():
+    merged = store.rrf(
+        [[{"chunk_id": "lexical"}], [{"chunk_id": "dense"}]],
+        weights=[1.0, 4.0],
+    )
+    assert [row["chunk_id"] for row in merged] == ["dense", "lexical"]

@@ -124,3 +124,57 @@ def test_comparison_adds_heading_only_section_candidates(monkeypatch):
     assert result["candidates"][1]["expanded"] is True
     assert captured["items"][1]["heading"] == "Signal handlers"
     assert result["selected_ids"] == ["c-003"]
+
+
+class FakeEmbedder:
+    name = "fake-embed"
+
+    def embed_query(self, text):
+        return [1.0, 0.0]
+
+
+def test_gather_passes_query_vectors_when_index_exists(monkeypatch):
+    candidates = [{"chunk_id": "c-001", "score": 1.0, "bm25": -1.0}]
+    captured = {}
+
+    monkeypatch.setattr(
+        store,
+        "embedding_stats",
+        lambda conn: {"table": True, "models": [{"model": "fake-embed", "n": 3}], "total": 3},
+    )
+
+    def fake_retrieve(conn, queries, **kwargs):
+        captured["kwargs"] = kwargs
+        return list(candidates)
+
+    monkeypatch.setattr(store, "retrieve", fake_retrieve)
+
+    result = retriever.gather(object(), ["checkpoint"], embedder=FakeEmbedder())
+
+    assert captured["kwargs"]["query_vectors"] == [[1.0, 0.0]]
+    assert captured["kwargs"]["vector_model"] == "fake-embed"
+    assert result["vector"]["indexed"] is True
+    assert result["selected_ids"] == ["c-001"]
+
+
+def test_gather_falls_back_to_lexical_when_model_is_not_indexed(monkeypatch):
+    candidates = [{"chunk_id": "c-001", "score": 1.0, "bm25": -1.0}]
+    captured = {}
+
+    monkeypatch.setattr(
+        store,
+        "embedding_stats",
+        lambda conn: {"table": True, "models": [{"model": "other", "n": 1}], "total": 1},
+    )
+
+    def fake_retrieve(conn, queries, **kwargs):
+        captured["kwargs"] = kwargs
+        return list(candidates)
+
+    monkeypatch.setattr(store, "retrieve", fake_retrieve)
+
+    result = retriever.gather(object(), ["checkpoint"], embedder=FakeEmbedder())
+
+    assert captured["kwargs"] == {"k": 30}
+    assert result["vector"]["indexed"] is False
+    assert any("已回退 BM25" in warning for warning in result["warnings"])

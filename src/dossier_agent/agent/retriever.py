@@ -109,8 +109,39 @@ def gather(
     top_k: int = 8,
     use_rerank: bool = True,
     llm: Any = None,
+    embedder: Any = None,
+    vector_weight: float = 0.5,
 ) -> dict[str, Any]:
-    candidates = store.retrieve(conn, list(queries), k=30)
+    warnings: list[str] = []
+    vector_info: dict[str, Any] = {"enabled": embedder is not None, "indexed": False}
+    query_vectors: list[Sequence[float]] | None = None
+    if embedder is not None:
+        stats = store.embedding_stats(conn)
+        indexed = {str(item["model"]) for item in stats.get("models", [])}
+        name = str(getattr(embedder, "name", "") or "")
+        vector_info.update({"model": name, "weight": vector_weight})
+        if name and name in indexed:
+            try:
+                query_vectors = [embedder.embed_query(query) for query in queries]
+                vector_info["indexed"] = True
+                vector_info["queries"] = len(query_vectors)
+            except Exception as exc:  # a broken model must not kill the run
+                warnings.append(f"向量查询失败，已回退 BM25：{exc}")
+        else:
+            available = ", ".join(sorted(indexed)) or "无"
+            warnings.append(
+                f"向量索引中没有模型 {name or '(未命名)'}（现有：{available}），已回退 BM25"
+            )
+    retrieve_kwargs: dict[str, Any] = {"k": 30}
+    if query_vectors:
+        retrieve_kwargs.update(
+            {
+                "query_vectors": query_vectors,
+                "vector_weight": vector_weight,
+                "vector_model": str(getattr(embedder, "name", "") or "") or None,
+            }
+        )
+    candidates = store.retrieve(conn, list(queries), **retrieve_kwargs)
     expanded_queries: list[str] = []
     if round_no == 1:
         extra, expanded_queries = _section_candidates(conn, queries, question)
@@ -119,7 +150,6 @@ def gather(
             if row["chunk_id"] not in seen:
                 seen.add(row["chunk_id"])
                 candidates.append(row)
-    warnings: list[str] = []
     rerank_info: dict[str, Any] = {"used_llm": False, "reasons": []}
     selected_ids: list[str] = []
     if candidates and round_no == 1 and use_rerank and llm is not None and getattr(llm, "available", False):
@@ -154,6 +184,7 @@ def gather(
         "selected_ids": selected_ids,
         "rerank": rerank_info,
         "expanded_queries": expanded_queries,
+        "vector": vector_info,
         "warnings": warnings,
     }
 

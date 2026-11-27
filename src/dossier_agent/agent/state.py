@@ -144,6 +144,7 @@ class AgentState:
     clarification_question: str = ""
     clarification_answer: str = ""
     memory_context: str = ""
+    use_vector: bool = False
     memory_ids: list[str] = field(default_factory=list)
     memory_loaded: bool = False
     budget_exhausted: bool = False

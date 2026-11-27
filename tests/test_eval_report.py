@@ -86,3 +86,19 @@ def test_a1_citation_rate_is_marked_not_applicable():
     assert "A1 - B2" in markdown
     assert "A1 关闭了语义核验" in markdown
     assert "这项指标对 A1 不适用" in markdown
+
+
+def test_a4_is_compared_to_b2_without_calling_it_unimplemented():
+    rows = [
+        _row("b2", "q1", 2),
+        _row("a4", "q1", 2),
+        _row("b2", "q2", 2, refused=True),
+        _row("a4", "q2", 1),
+    ]
+    report = aggregate(rows, QUESTIONS, ["b2", "a4"])
+    markdown = render_markdown(report, rows)
+
+    assert any("A4 相对 B2" in line for line in report["conclusion"])
+    assert "A4 - B2" in markdown
+    assert "A4 在 B2 上增加 bge-small-en-v1.5" in markdown
+    assert "未实现" not in markdown

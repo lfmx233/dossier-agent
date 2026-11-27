@@ -191,8 +191,12 @@ def render_markdown(
         "- p50/p95 是 Agent/基线的答题墙钟，不含 judge 调用；judge 成本单列。",
         "- 30 题样本小，配置间差值只描述这批题，不构成统计显著性结论。",
         "- 评测固定 write_memory=False，避免一次评测把 30 条会话摘要写进长期记忆并改变后续题目的输入。",
-        "- A4 需要 Ollama 向量索引，当前未实现，不在本报告内。",
     ]
+    if "a4" in configs:
+        lines.append(
+            "- A4 在 B2 上增加 bge-small-en-v1.5 稠密通道（每道题用 en_query 编码），"
+            "与 BM25 按 0.5 权重做加权 RRF；模型与索引版本见运行记录。"
+        )
     return NEWLINE.join(lines) + NEWLINE
 
 
@@ -212,7 +216,7 @@ def _conclusions(configs: dict[str, Any]) -> list[str]:
                 f"B2 引用支撑率 {c2:.1%}，B1 {c1:.1%}，差值 {(c2 - c1) * 100:+.1f} 个百分点；"
                 "B1 只做字面核验，B2 做字面加语义核验，两者口径不同，不能直接比较。"
             )
-    for name in ("a1", "a2", "a3"):
+    for name in ("a1", "a2", "a3", "a4"):
         item = configs.get(name)
         if b2 and item and item.get("score_pct") is not None and b2.get("score_pct") is not None:
             delta = item["score_pct"] - b2["score_pct"]
@@ -239,7 +243,7 @@ def _delta_table(configs: dict[str, Any]) -> list[str]:
     base = configs.get("b2")
     if base is None:
         return lines + ["| n/a | n/a | n/a | n/a |"]
-    for name in ("b1", "a1", "a2", "a3"):
+    for name in ("b1", "a1", "a2", "a3", "a4"):
         item = configs.get(name)
         if item is None:
             continue
@@ -276,7 +280,7 @@ def _failures(rows: Sequence[dict[str, Any]], limit: int) -> list[str]:
     ]
     # B2 first; among ablations show the memory-off run before the narrower
     # verification/rerank switches, because its failures explain the largest gap.
-    priority = {"b2": 0, "a3": 1, "a2": 2, "a1": 3, "b1": 4, "b0": 5}
+    priority = {"b2": 0, "a4": 1, "a3": 2, "a2": 3, "a1": 4, "b1": 5, "b0": 6}
     bad.sort(
         key=lambda row: (
             priority.get(str(row.get("config") or ""), 9),

@@ -25,6 +25,7 @@ from ..agent.runner import AgentRunner, show_run
 from ..agent.state import RunContext, get_run, list_runs, new_run_id
 from ..index import store
 from ..llm.client import LLMConfig, LLMClient
+from ..retrieval.embed import EmbeddingError
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 INDEX_HTML = STATIC_DIR / "index.html"
@@ -34,6 +35,7 @@ class RunRequest(BaseModel):
     question: str = Field(min_length=2, max_length=2000)
     en_query: str | None = Field(default=None, max_length=500)
     no_rerank: bool = False
+    use_vector: bool = False
     budget_usd: float | None = Field(default=None, gt=0, le=10)
     max_calls: int = Field(default=14, ge=1, le=50)
 
@@ -42,6 +44,7 @@ class ResumeRequest(BaseModel):
     answer: str | None = Field(default=None, max_length=2000)
     en_query: str | None = Field(default=None, max_length=500)
     no_rerank: bool = False
+    use_vector: bool = False
 
 
 class FeedbackRequest(BaseModel):
@@ -144,12 +147,20 @@ class RunManager:
         self.sessions: dict[str, RunSession] = {}
         self.guard = threading.Lock()
 
-    def _runner(self, session: RunSession, *, en_query: str | None, no_rerank: bool) -> AgentRunner:
+    def _runner(
+        self,
+        session: RunSession,
+        *,
+        en_query: str | None,
+        no_rerank: bool,
+        use_vector: bool = False,
+    ) -> AgentRunner:
         return AgentRunner(
             db_path=self.db_path,
             client=self.client_factory(),
             search_query=en_query,
             use_rerank=not no_rerank,
+            use_vector=use_vector,
             on_event=session.publish,
             should_cancel=session.cancel.is_set,
         )
@@ -170,7 +181,12 @@ class RunManager:
         session = RunSession(run_id)
         with self.guard:
             self.sessions[run_id] = session
-        runner = self._runner(session, en_query=request.en_query, no_rerank=request.no_rerank)
+        runner = self._runner(
+            session,
+            en_query=request.en_query,
+            no_rerank=request.no_rerank,
+            use_vector=request.use_vector,
+        )
         self._launch(session, runner, mode="start")
         return session
 
@@ -188,7 +204,12 @@ class RunManager:
                 raise RuntimeError("run is already active")
             session = RunSession(run_id)
             self.sessions[run_id] = session
-        runner = self._runner(session, en_query=request.en_query, no_rerank=request.no_rerank)
+        runner = self._runner(
+            session,
+            en_query=request.en_query,
+            no_rerank=request.no_rerank,
+            use_vector=request.use_vector,
+        )
         self._launch(session, runner, mode="resume", answer=request.answer)
         return session
 
@@ -240,7 +261,7 @@ def create_app(
     db_path: Path | None = None,
     client_factory: Callable[[], Any] | None = None,
 ) -> FastAPI:
-    app = FastAPI(title="Dossier Agent", version="0.1.4")
+    app = FastAPI(title="Dossier Agent", version="0.1.5")
     manager = RunManager(db_path=db_path, client_factory=client_factory)
     app.state.manager = manager
     app.state.db_path = db_path
@@ -275,6 +296,8 @@ def create_app(
     def start_run(request: RunRequest) -> dict[str, Any]:
         try:
             session = manager.create(request)
+        except EmbeddingError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
         return {"run_id": session.run_id, "status": "running"}
@@ -295,6 +318,8 @@ def create_app(
             session = manager.resume(run_id, request)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="run not found") from exc
+        except EmbeddingError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except RuntimeError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"run_id": session.run_id, "status": "running"}

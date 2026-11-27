@@ -19,13 +19,14 @@ from .answer_baseline import run as run_baseline
 from .baseline import load_questions
 from .judge import judge_answer
 
-CONFIGS = ("b0", "b1", "b2", "a1", "a2", "a3")
-AGENT_CONFIGS = {"b2", "a1", "a2", "a3"}
+CONFIGS = ("b0", "b1", "b2", "a1", "a2", "a3", "a4")
+AGENT_CONFIGS = {"b2", "a1", "a2", "a3", "a4"}
 AGENT_OPTIONS = {
     "b2": {},
     "a1": {"verify_semantics": False},
     "a2": {"use_rerank": False},
     "a3": {"use_memory": False},
+    "a4": {"use_vector": True},
 }
 
 
@@ -40,14 +41,17 @@ def run_eval(
     rows_path: Path | str | None = None,
     fresh: bool = False,
     progress: Callable[[str, int, int, dict[str, Any]], None] | None = None,
+    embedder: Any = None,
 ) -> list[dict[str, Any]]:
     """Run the selected configs sequentially and return one row per question."""
     configs = list(configs)
     unknown = [item for item in configs if item not in CONFIGS]
     if unknown:
         raise ValueError(f"unknown config(s): {', '.join(unknown)}")
-    if "a4" in configs:
-        raise ValueError("a4 needs an embedding index; not implemented yet")
+    if "a4" in configs and embedder is None:
+        from ..retrieval.embed import get_embedder
+
+        embedder = get_embedder(required=True)
     questions = list(questions or load_questions())
     if not questions:
         raise ValueError("no questions selected")
@@ -86,6 +90,7 @@ def run_eval(
                     judge=judge,
                     conn=conn,
                     db_path=db_path,
+                    embedder=embedder,
                 )
                 results.append(row)
                 if rows_file is not None:
@@ -108,6 +113,7 @@ def _run_one(
     judge: bool,
     conn: Any,
     db_path: Path | str | None,
+    embedder: Any = None,
 ) -> dict[str, Any]:
     started = time.perf_counter()
     prediction: dict[str, Any] | None = None
@@ -123,6 +129,7 @@ def _run_one(
             )
         else:
             options = dict(AGENT_OPTIONS[config])
+            use_vector = bool(options.pop("use_vector", False))
             runner = AgentRunner(
                 db_path=db_path,
                 client=client,
@@ -131,6 +138,8 @@ def _run_one(
                 use_rerank=options.pop("use_rerank", True),
                 verify_semantics=options.pop("verify_semantics", True),
                 write_memory=False,
+                use_vector=use_vector,
+                embedder=embedder if use_vector else None,
                 **options,
             )
             prediction = runner.start(question["question"])

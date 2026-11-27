@@ -120,7 +120,7 @@ def test_health_and_frontend(tmp_path, monkeypatch):
     client, _ = _make_app(tmp_path)
     health = client.get("/health").json()
     assert health["status"] == "ok"
-    assert health["schema"] == 4
+    assert health["schema"] == 5
     assert health["docs"] == 1
     assert health["chunks"] == 1
     assert health["llm_configured"] is False

@@ -1,0 +1,1082 @@
+{
+  "k": 8,
+  "model": "BAAI/bge-small-en-v1.5",
+  "dim": 384,
+  "indexed": {
+    "table": true,
+    "models": [
+      {
+        "model": "BAAI/bge-small-en-v1.5",
+        "n": 2726,
+        "dim": 384,
+        "max_dim": 384
+      }
+    ],
+    "total": 2726
+  },
+  "configs": {
+    "bm25_body": {
+      "questions": 21,
+      "hit@k": 0.9047619047619048,
+      "recall@k": 0.7857142857142857,
+      "mrr@k": 0.6841269841269841
+    },
+    "bm25_retrieve": {
+      "questions": 21,
+      "hit@k": 0.8571428571428571,
+      "recall@k": 0.7380952380952381,
+      "mrr@k": 0.5357142857142857
+    },
+    "vector": {
+      "questions": 21,
+      "hit@k": 0.5238095238095238,
+      "recall@k": 0.4523809523809524,
+      "mrr@k": 0.3349206349206349
+    },
+    "hybrid": {
+      "questions": 21,
+      "hit@k": 0.8095238095238095,
+      "recall@k": 0.7142857142857143,
+      "mrr@k": 0.3869047619047619
+    }
+  },
+  "per_question": [
+    {
+      "id": "lg-01",
+      "type": "single_doc",
+      "gold_chunks": [
+        "checkpointers-2fc5dd-026"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "checkpointers-2fc5dd-026",
+          "checkpointers-2fc5dd-027",
+          "choosing-a-nexus-approac-315921-004",
+          "workflow-streams-de8e1e-021",
+          "nexus-standalone-activit-d1e16e-002",
+          "streaming-74e1bb-023",
+          "graph-api-5cf6d2-023",
+          "fault-tolerance-bdb64d-008"
+        ],
+        "bm25_retrieve": [
+          "checkpointers-2fc5dd-026",
+          "checkpointers-2fc5dd-027",
+          "durable-execution-92c99c-006",
+          "choosing-a-nexus-approac-315921-004",
+          "stores-f8aae5-008",
+          "workflow-streams-de8e1e-021",
+          "nexus-standalone-activit-d1e16e-002",
+          "streaming-74e1bb-023"
+        ],
+        "vector": [
+          "checkpointers-2fc5dd-026",
+          "multiple-subgraphs-b3be70-002",
+          "backward-compatibility-72015a-000",
+          "langgraph-549717-011",
+          "overview-4feec2-002",
+          "use-subgraphs-31ff8e-032",
+          "persistence-8056be-000",
+          "backward-compatibility-72015a-001"
+        ],
+        "hybrid": [
+          "checkpointers-2fc5dd-026",
+          "graph-api-5cf6d2-023",
+          "interrupts-54efc5-001",
+          "backward-compatibility-72015a-001",
+          "checkpointers-2fc5dd-027",
+          "durable-execution-92c99c-006",
+          "choosing-a-nexus-approac-315921-004",
+          "stores-f8aae5-008"
+        ]
+      }
+    },
+    {
+      "id": "lg-02",
+      "type": "single_doc",
+      "gold_chunks": [
+        "graph-api-5cf6d2-045"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "graph-api-5cf6d2-045",
+          "graph-recursion-limit-a36ce7-000",
+          "graph-api-control-flow-7998ca-009",
+          "graph-api-control-flow-7998ca-013",
+          "checkpointers-2fc5dd-005",
+          "graph-api-5cf6d2-002",
+          "graph-api-control-flow-7998ca-011",
+          "thinking-in-graph-api-862763-018"
+        ],
+        "bm25_retrieve": [
+          "graph-recursion-limit-a36ce7-000",
+          "graph-api-5cf6d2-045",
+          "checkpointers-2fc5dd-005",
+          "graph-api-5cf6d2-002",
+          "graph-api-control-flow-7998ca-013",
+          "graph-api-control-flow-7998ca-011",
+          "graph-recursion-limit-a36ce7-001",
+          "graph-api-control-flow-7998ca-009"
+        ],
+        "vector": [
+          "graph-api-5cf6d2-045",
+          "graph-recursion-limit-a36ce7-000",
+          "graph-api-control-flow-7998ca-011",
+          "graph-api-control-flow-7998ca-009",
+          "graph-api-control-flow-7998ca-013",
+          "fault-tolerance-bdb64d-037",
+          "graph-recursion-limit-a36ce7-001",
+          "graph-api-nodes-175573-005"
+        ],
+        "hybrid": [
+          "graph-recursion-limit-a36ce7-000",
+          "graph-api-5cf6d2-045",
+          "graph-api-control-flow-7998ca-011",
+          "graph-api-control-flow-7998ca-013",
+          "graph-api-control-flow-7998ca-009",
+          "graph-recursion-limit-a36ce7-001",
+          "fault-tolerance-bdb64d-032",
+          "graph-api-5cf6d2-002"
+        ]
+      }
+    },
+    {
+      "id": "lg-03",
+      "type": "single_doc",
+      "gold_chunks": [
+        "checkpointers-2fc5dd-003"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "interrupts-54efc5-002",
+          "checkpointers-2fc5dd-003",
+          "interrupts-54efc5-003",
+          "interrupts-54efc5-019",
+          "interrupts-54efc5-021",
+          "event-streaming-b4f424-008",
+          "graph-api-5cf6d2-023",
+          "interrupts-54efc5-004"
+        ],
+        "bm25_retrieve": [
+          "interrupts-54efc5-002",
+          "interrupts-54efc5-003",
+          "event-streaming-b4f424-008",
+          "interrupts-54efc5-021",
+          "interrupts-54efc5-004",
+          "interrupts-54efc5-005",
+          "use-time-travel-98f2b0-013",
+          "checkpointers-2fc5dd-003"
+        ],
+        "vector": [
+          "interrupts-54efc5-002",
+          "interrupts-54efc5-021",
+          "interrupts-54efc5-001",
+          "event-streaming-b4f424-008",
+          "interrupts-54efc5-010",
+          "interrupts-54efc5-003",
+          "interrupts-54efc5-000",
+          "graph-api-5cf6d2-041"
+        ],
+        "hybrid": [
+          "interrupts-54efc5-002",
+          "interrupts-54efc5-003",
+          "interrupts-54efc5-021",
+          "event-streaming-b4f424-008",
+          "use-time-travel-98f2b0-013",
+          "interrupts-54efc5-001",
+          "interrupts-54efc5-024",
+          "graph-api-5cf6d2-023"
+        ]
+      }
+    },
+    {
+      "id": "lg-04",
+      "type": "single_doc",
+      "gold_chunks": [
+        "fault-tolerance-bdb64d-003"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "fault-tolerance-bdb64d-003",
+          "fault-tolerance-bdb64d-001",
+          "fault-tolerance-bdb64d-004",
+          "fault-tolerance-bdb64d-005",
+          "fault-tolerance-bdb64d-032",
+          "fault-tolerance-bdb64d-019",
+          "error-handling-4788d8-011",
+          "langgraph-549717-006"
+        ],
+        "bm25_retrieve": [
+          "langgraph-549717-007",
+          "fault-tolerance-bdb64d-003",
+          "fault-tolerance-bdb64d-001",
+          "fault-tolerance-bdb64d-034",
+          "fault-tolerance-bdb64d-004",
+          "fault-tolerance-bdb64d-005",
+          "fault-tolerance-bdb64d-032",
+          "fault-tolerance-bdb64d-019"
+        ],
+        "vector": [
+          "fault-tolerance-bdb64d-032",
+          "fault-tolerance-bdb64d-004",
+          "fault-tolerance-bdb64d-037",
+          "fault-tolerance-bdb64d-001",
+          "fault-tolerance-bdb64d-000",
+          "graph-recursion-limit-a36ce7-000",
+          "graph-api-5cf6d2-045",
+          "graph-api-nodes-175573-005"
+        ],
+        "hybrid": [
+          "fault-tolerance-bdb64d-001",
+          "fault-tolerance-bdb64d-004",
+          "fault-tolerance-bdb64d-003",
+          "fault-tolerance-bdb64d-032",
+          "langgraph-549717-007",
+          "fault-tolerance-bdb64d-005",
+          "fault-tolerance-bdb64d-034",
+          "fault-tolerance-bdb64d-019"
+        ]
+      }
+    },
+    {
+      "id": "tp-01",
+      "type": "single_doc",
+      "gold_chunks": [
+        "limits-36e093-001"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "limits-36e093-001",
+          "worker-6fd450-008",
+          "event-df607f-004",
+          "external-storage-6e729e-001",
+          "basics-f9a6c4-002",
+          "external-storage-b632cd-000",
+          "cancellation-c0e653-003",
+          "event-df607f-007"
+        ],
+        "bm25_retrieve": [
+          "event-df607f-004",
+          "event-df607f-007",
+          "event-df607f-000",
+          "limits-36e093-001",
+          "event-df607f-006",
+          "worker-6fd450-008",
+          "event-df607f-002",
+          "external-storage-6e729e-001"
+        ],
+        "vector": [
+          "event-df607f-004",
+          "limits-36e093-001",
+          "worker-6fd450-008",
+          "event-df607f-006",
+          "event-df607f-000",
+          "child-workflows-fd021e-003",
+          "managing-aps-limits-f76289-025",
+          "dotnet-90baeb-010"
+        ],
+        "hybrid": [
+          "event-df607f-004",
+          "limits-36e093-001",
+          "event-df607f-000",
+          "event-df607f-006",
+          "worker-6fd450-008",
+          "workflow-pause-d7d37a-016",
+          "child-workflows-fd021e-003",
+          "event-df607f-007"
+        ]
+      }
+    },
+    {
+      "id": "tp-02",
+      "type": "single_doc",
+      "gold_chunks": [
+        "execution-96536e-001"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "execution-96536e-001",
+          "timeouts-e42b43-000",
+          "detecting-activity-failu-65c85f-004",
+          "detecting-activity-failu-65c85f-000",
+          "workflow-activity-3875e1-001",
+          "detecting-activity-failu-65c85f-001",
+          "detecting-activity-failu-65c85f-003",
+          "timeouts-e42b43-004"
+        ],
+        "bm25_retrieve": [
+          "execution-96536e-001",
+          "detecting-activity-failu-65c85f-004",
+          "timeouts-e42b43-000",
+          "detecting-activity-failu-65c85f-001",
+          "detecting-activity-failu-65c85f-003",
+          "timeouts-e42b43-004",
+          "nexus-operations-4e7792-009",
+          "detecting-activity-failu-65c85f-000"
+        ],
+        "vector": [
+          "detecting-activity-failu-65c85f-004",
+          "execution-96536e-001",
+          "detecting-activity-failu-65c85f-003",
+          "detecting-activity-failu-65c85f-001",
+          "timeouts-e42b43-000",
+          "error-handling-4788d8-015",
+          "error-handling-4788d8-014",
+          "index-3089fb-002"
+        ],
+        "hybrid": [
+          "execution-96536e-001",
+          "detecting-activity-failu-65c85f-004",
+          "timeouts-e42b43-000",
+          "detecting-activity-failu-65c85f-001",
+          "detecting-activity-failu-65c85f-003",
+          "detecting-activity-failu-65c85f-000",
+          "nexus-operations-4e7792-009",
+          "timeouts-e42b43-004"
+        ]
+      }
+    },
+    {
+      "id": "tp-03",
+      "type": "single_doc",
+      "gold_chunks": [
+        "error-handling-4788d8-011"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "error-handling-4788d8-011",
+          "retry-policies-7ce858-012",
+          "google-genai-365c86-014",
+          "workflow-activity-3875e1-001",
+          "langgraph-549717-007",
+          "retry-policies-7ce858-005",
+          "langgraph-549717-006",
+          "strands-agents-ddc356-026"
+        ],
+        "bm25_retrieve": [
+          "retry-policies-7ce858-012",
+          "retry-policies-7ce858-005",
+          "langgraph-549717-007",
+          "error-handling-4788d8-011",
+          "retry-policies-7ce858-008",
+          "google-genai-365c86-014",
+          "workflow-activity-3875e1-001",
+          "fault-tolerance-bdb64d-032"
+        ],
+        "vector": [
+          "fault-tolerance-bdb64d-003",
+          "retry-policies-7ce858-012",
+          "retry-policies-7ce858-008",
+          "error-handling-4788d8-012",
+          "fault-tolerance-bdb64d-001",
+          "fault-tolerance-bdb64d-004",
+          "cost-optimization-510f1b-018",
+          "fault-tolerance-bdb64d-032"
+        ],
+        "hybrid": [
+          "retry-policies-7ce858-012",
+          "retry-policies-7ce858-008",
+          "error-handling-4788d8-011",
+          "fault-tolerance-bdb64d-032",
+          "retry-policies-7ce858-005",
+          "google-genai-365c86-014",
+          "cost-optimization-510f1b-018",
+          "fault-tolerance-bdb64d-037"
+        ]
+      }
+    },
+    {
+      "id": "tp-04",
+      "type": "single_doc",
+      "gold_chunks": [
+        "message-passing-e13c1d-000"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "workflow-message-passing-61c606-001",
+          "workflow-message-passing-61c606-004",
+          "workflow-message-passing-61c606-000",
+          "workflow-message-passing-61c606-003",
+          "workflow-message-passing-61c606-002",
+          "message-passing-e13c1d-000",
+          "message-passing-e13c1d-018",
+          "message-passing-e13c1d-010"
+        ],
+        "bm25_retrieve": [
+          "workflow-message-passing-61c606-001",
+          "workflow-message-passing-61c606-004",
+          "workflow-message-passing-61c606-000",
+          "workflow-message-passing-61c606-003",
+          "workflow-message-passing-61c606-002",
+          "message-passing-e13c1d-040",
+          "message-passing-e13c1d-018",
+          "sending-messages-a79da8-000"
+        ],
+        "vector": [
+          "workflow-message-passing-61c606-000",
+          "message-passing-e13c1d-000",
+          "workflow-message-passing-61c606-004",
+          "workflow-message-passing-61c606-001",
+          "workflow-message-passing-61c606-003",
+          "workflow-message-passing-61c606-002",
+          "handling-messages-c419ff-000",
+          "sending-messages-a79da8-005"
+        ],
+        "hybrid": [
+          "workflow-message-passing-61c606-001",
+          "workflow-message-passing-61c606-000",
+          "workflow-message-passing-61c606-004",
+          "workflow-message-passing-61c606-003",
+          "workflow-message-passing-61c606-002",
+          "message-passing-e13c1d-000",
+          "message-passing-e13c1d-040",
+          "handling-messages-c419ff-000"
+        ]
+      }
+    },
+    {
+      "id": "pa-01",
+      "type": "single_doc",
+      "gold_chunks": [
+        "llama3-paper-f6b3d7-005"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "llama3-paper-f6b3d7-162",
+          "add-memory-273699-041",
+          "llama3-paper-f6b3d7-012",
+          "llama3-paper-f6b3d7-027",
+          "llama3-paper-f6b3d7-165",
+          "llama3-paper-f6b3d7-005",
+          "llama3-paper-f6b3d7-001",
+          "add-memory-273699-048"
+        ],
+        "bm25_retrieve": [
+          "llama3-paper-f6b3d7-162",
+          "add-memory-273699-041",
+          "llama3-paper-f6b3d7-012",
+          "llama3-paper-f6b3d7-027",
+          "llama3-paper-f6b3d7-165",
+          "llama3-paper-f6b3d7-005",
+          "llama3-paper-f6b3d7-001",
+          "add-memory-273699-048"
+        ],
+        "vector": [
+          "llama3-paper-f6b3d7-027",
+          "llama3-paper-f6b3d7-001",
+          "llama3-paper-f6b3d7-044",
+          "llama3-paper-f6b3d7-012",
+          "llama3-paper-f6b3d7-005",
+          "llama3-paper-f6b3d7-002",
+          "llama3-paper-f6b3d7-024",
+          "llama3-paper-f6b3d7-036"
+        ],
+        "hybrid": [
+          "llama3-paper-f6b3d7-027",
+          "llama3-paper-f6b3d7-012",
+          "llama3-paper-f6b3d7-001",
+          "llama3-paper-f6b3d7-005",
+          "llama3-paper-f6b3d7-044",
+          "llama3-paper-f6b3d7-000",
+          "llama3-paper-f6b3d7-130",
+          "llama3-paper-f6b3d7-036"
+        ]
+      }
+    },
+    {
+      "id": "pa-02",
+      "type": "single_doc",
+      "gold_chunks": [
+        "llama3-paper-f6b3d7-012"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "llama3-paper-f6b3d7-012",
+          "llama3-paper-f6b3d7-098",
+          "llama3-paper-f6b3d7-103",
+          "llama3-paper-f6b3d7-158",
+          "llama3-paper-f6b3d7-075",
+          "llama3-paper-f6b3d7-005",
+          "llama3-paper-f6b3d7-096",
+          "llama3-paper-f6b3d7-004"
+        ],
+        "bm25_retrieve": [
+          "llama3-paper-f6b3d7-012",
+          "llama3-paper-f6b3d7-005",
+          "llama3-paper-f6b3d7-004",
+          "llama3-paper-f6b3d7-098",
+          "llama3-paper-f6b3d7-103",
+          "llama3-paper-f6b3d7-158",
+          "llama3-paper-f6b3d7-075",
+          "llama3-paper-f6b3d7-096"
+        ],
+        "vector": [
+          "llama3-paper-f6b3d7-012",
+          "llama3-paper-f6b3d7-001",
+          "llama3-paper-f6b3d7-002",
+          "llama3-paper-f6b3d7-180",
+          "llama3-paper-f6b3d7-068",
+          "llama3-paper-f6b3d7-067",
+          "llama3-paper-f6b3d7-128",
+          "llama3-paper-f6b3d7-040"
+        ],
+        "hybrid": [
+          "llama3-paper-f6b3d7-012",
+          "llama3-paper-f6b3d7-001",
+          "llama3-paper-f6b3d7-103",
+          "llama3-paper-f6b3d7-005",
+          "llama3-paper-f6b3d7-058",
+          "llama3-paper-f6b3d7-130",
+          "llama3-paper-f6b3d7-010",
+          "llama3-paper-f6b3d7-009"
+        ]
+      }
+    },
+    {
+      "id": "cx-01",
+      "type": "cross_doc",
+      "gold_chunks": [
+        "persistence-8056be-000",
+        "event-df607f-000"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "add-memory-273699-008",
+          "add-memory-273699-003",
+          "add-memory-273699-005",
+          "add-memory-273699-007",
+          "add-memory-273699-009",
+          "add-memory-273699-020",
+          "add-memory-273699-031",
+          "add-memory-273699-004"
+        ],
+        "bm25_retrieve": [
+          "add-memory-273699-008",
+          "add-memory-273699-003",
+          "add-memory-273699-005",
+          "add-memory-273699-007",
+          "add-memory-273699-009",
+          "checkpointers-2fc5dd-017",
+          "add-memory-273699-020",
+          "event-streaming-b4f424-006"
+        ],
+        "vector": [
+          "multiple-subgraphs-b3be70-002",
+          "persistence-8056be-000",
+          "checkpointers-2fc5dd-026",
+          "add-memory-273699-040",
+          "langgraph-549717-011",
+          "missing-checkpointer-89a78f-002",
+          "use-time-travel-98f2b0-027",
+          "use-time-travel-98f2b0-000"
+        ],
+        "hybrid": [
+          "checkpointers-2fc5dd-012",
+          "persistence-8056be-002",
+          "checkpointers-2fc5dd-028",
+          "checkpointers-2fc5dd-009",
+          "checkpointers-2fc5dd-049",
+          "streaming-74e1bb-034",
+          "add-memory-273699-008",
+          "add-memory-273699-003"
+        ]
+      }
+    },
+    {
+      "id": "cx-02",
+      "type": "cross_doc",
+      "gold_chunks": [
+        "fault-tolerance-bdb64d-003",
+        "error-handling-4788d8-011"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "error-handling-4788d8-011",
+          "fault-tolerance-bdb64d-004",
+          "fault-tolerance-bdb64d-001",
+          "fault-tolerance-bdb64d-032",
+          "retry-policies-7ce858-012",
+          "langgraph-549717-007",
+          "fault-tolerance-bdb64d-005",
+          "langgraph-549717-006"
+        ],
+        "bm25_retrieve": [
+          "retry-policies-7ce858-012",
+          "langgraph-549717-007",
+          "error-handling-4788d8-011",
+          "retry-policies-7ce858-005",
+          "fault-tolerance-bdb64d-004",
+          "fault-tolerance-bdb64d-001",
+          "fault-tolerance-bdb64d-032",
+          "fault-tolerance-bdb64d-005"
+        ],
+        "vector": [
+          "fault-tolerance-bdb64d-032",
+          "fault-tolerance-bdb64d-000",
+          "fault-tolerance-bdb64d-004",
+          "fault-tolerance-bdb64d-037",
+          "fault-tolerance-bdb64d-001",
+          "checkpointers-2fc5dd-026",
+          "graph-api-nodes-175573-005",
+          "fault-tolerance-bdb64d-002"
+        ],
+        "hybrid": [
+          "fault-tolerance-bdb64d-004",
+          "fault-tolerance-bdb64d-032",
+          "fault-tolerance-bdb64d-001",
+          "retry-policies-7ce858-012",
+          "langgraph-549717-007",
+          "fault-tolerance-bdb64d-005",
+          "langgraph-549717-006",
+          "fault-tolerance-bdb64d-037"
+        ]
+      }
+    },
+    {
+      "id": "cx-03",
+      "type": "cross_doc",
+      "gold_chunks": [
+        "checkpointers-2fc5dd-026",
+        "event-df607f-000"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "checkpointers-2fc5dd-026",
+          "checkpointers-2fc5dd-027",
+          "python-sdk-sync-vs-async-72f347-010",
+          "python-sdk-sync-vs-async-72f347-008",
+          "local-server-08785a-009",
+          "index-5afca1-000",
+          "index-3089fb-004",
+          "deploy-2f90ef-007"
+        ],
+        "bm25_retrieve": [
+          "checkpointers-2fc5dd-026",
+          "checkpointers-2fc5dd-027",
+          "event-df607f-003",
+          "event-history-027fe7-000",
+          "python-sdk-sync-vs-async-72f347-010",
+          "python-sdk-sync-vs-async-72f347-008",
+          "local-server-08785a-009",
+          "persistence-8056be-002"
+        ],
+        "vector": [
+          "checkpointers-2fc5dd-026",
+          "persistence-8056be-000",
+          "multiple-subgraphs-b3be70-002",
+          "overview-4feec2-002",
+          "backward-compatibility-72015a-000",
+          "langgraph-549717-000",
+          "langgraph-549717-011",
+          "use-subgraphs-31ff8e-015"
+        ],
+        "hybrid": [
+          "checkpointers-2fc5dd-026",
+          "persistence-8056be-000",
+          "persistence-8056be-002",
+          "checkpointers-2fc5dd-027",
+          "use-subgraphs-31ff8e-015",
+          "multiple-subgraphs-b3be70-002",
+          "event-df607f-003",
+          "event-history-027fe7-000"
+        ]
+      }
+    },
+    {
+      "id": "cx-04",
+      "type": "cross_doc",
+      "gold_chunks": [
+        "graph-api-5cf6d2-045",
+        "event-df607f-004"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "langgraph-549717-014",
+          "event-df607f-006",
+          "graph-api-control-flow-7998ca-013",
+          "openai-agents-15ab79-019",
+          "graph-api-5cf6d2-045",
+          "continue-as-new-2001f2-001",
+          "graph-recursion-limit-a36ce7-000",
+          "cost-optimization-510f1b-005"
+        ],
+        "bm25_retrieve": [
+          "langgraph-549717-014",
+          "event-df607f-006",
+          "continue-as-new-2001f2-001",
+          "graph-recursion-limit-a36ce7-000",
+          "continue-as-new-a4e4c7-001",
+          "cost-optimization-510f1b-005",
+          "continue-as-new-2001f2-004",
+          "event-df607f-004"
+        ],
+        "vector": [
+          "langgraph-549717-014",
+          "overview-4feec2-002",
+          "graph-api-5cf6d2-045",
+          "multiple-subgraphs-b3be70-002",
+          "graph-recursion-limit-a36ce7-000",
+          "worker-6fd450-008",
+          "langgraph-549717-000",
+          "limits-36e093-001"
+        ],
+        "hybrid": [
+          "langgraph-549717-014",
+          "graph-recursion-limit-a36ce7-000",
+          "event-df607f-006",
+          "graph-api-5cf6d2-045",
+          "graph-api-control-flow-7998ca-013",
+          "cost-optimization-510f1b-005",
+          "event-df607f-004",
+          "worker-6fd450-008"
+        ]
+      }
+    },
+    {
+      "id": "cx-05",
+      "type": "cross_doc",
+      "gold_chunks": [
+        "checkpointers-2fc5dd-003",
+        "message-passing-e13c1d-005"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "langgraph-549717-028",
+          "use-time-travel-98f2b0-013",
+          "deepagents-3a8824-010",
+          "interrupts-54efc5-007",
+          "deepagents-3a8824-011",
+          "interrupts-54efc5-019",
+          "interrupts-54efc5-003",
+          "interrupts-54efc5-002"
+        ],
+        "bm25_retrieve": [
+          "langgraph-549717-028",
+          "interrupts-54efc5-007",
+          "interrupts-54efc5-003",
+          "interrupts-54efc5-019",
+          "interrupts-54efc5-002",
+          "use-time-travel-98f2b0-013",
+          "event-streaming-b4f424-008",
+          "deepagents-3a8824-010"
+        ],
+        "vector": [
+          "langgraph-549717-028",
+          "use-time-travel-98f2b0-013",
+          "interrupts-54efc5-001",
+          "event-streaming-b4f424-008",
+          "interrupts-54efc5-000",
+          "use-time-travel-98f2b0-017",
+          "interrupts-54efc5-021",
+          "interrupts-54efc5-010"
+        ],
+        "hybrid": [
+          "langgraph-549717-028",
+          "interrupts-54efc5-007",
+          "use-time-travel-98f2b0-013",
+          "event-streaming-b4f424-008",
+          "interrupts-54efc5-002",
+          "interrupts-54efc5-003",
+          "interrupts-54efc5-012",
+          "graph-api-send-command-d2652c-007"
+        ]
+      }
+    },
+    {
+      "id": "cx-06",
+      "type": "cross_doc",
+      "gold_chunks": [
+        "backward-compatibility-72015a-006",
+        "python-sdk-sandbox-6f6cc4-001"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "error-handling-4788d8-024",
+          "python-sdk-sandbox-6f6cc4-001",
+          "functional-api-c36c58-013",
+          "backward-compatibility-72015a-006",
+          "pre-production-testing-400eb6-014",
+          "dotnet-90baeb-014",
+          "go-898349-014",
+          "java-eb1fb0-014"
+        ],
+        "bm25_retrieve": [
+          "backward-compatibility-72015a-006",
+          "error-handling-4788d8-024",
+          "python-sdk-sandbox-6f6cc4-001",
+          "functional-api-c36c58-013",
+          "tasks-63e1f1-006",
+          "workflow-definition-36fbbd-004",
+          "pre-production-testing-400eb6-014",
+          "dotnet-90baeb-014"
+        ],
+        "vector": [
+          "go-898349-012",
+          "java-eb1fb0-012",
+          "dotnet-90baeb-012",
+          "workflow-definition-36fbbd-004",
+          "java-eb1fb0-014",
+          "go-898349-014",
+          "dotnet-90baeb-014",
+          "typescript-9daa4f-012"
+        ],
+        "hybrid": [
+          "workflow-definition-36fbbd-004",
+          "functional-api-c36c58-013",
+          "backward-compatibility-72015a-006",
+          "dotnet-90baeb-014",
+          "go-898349-014",
+          "java-eb1fb0-014",
+          "python-e8bc84-014",
+          "tasks-63e1f1-006"
+        ]
+      }
+    },
+    {
+      "id": "cx-07",
+      "type": "cross_doc",
+      "gold_chunks": [
+        "checkpointers-2fc5dd-003",
+        "pre-production-testing-400eb6-003"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "checkpointers-2fc5dd-003",
+          "fault-tolerance-bdb64d-007",
+          "local-activity-aed64a-003",
+          "use-time-travel-98f2b0-000",
+          "workflow-overview-5b7aec-003",
+          "functional-api-c36c58-013",
+          "durable-execution-92c99c-003",
+          "local-activity-aed64a-007"
+        ],
+        "bm25_retrieve": [
+          "workflow-overview-5b7aec-003",
+          "checkpointers-2fc5dd-003",
+          "fault-tolerance-bdb64d-007",
+          "local-activity-aed64a-003",
+          "use-time-travel-98f2b0-000",
+          "functional-api-c36c58-013",
+          "durable-execution-92c99c-003",
+          "local-activity-aed64a-007"
+        ],
+        "vector": [
+          "checkpointers-2fc5dd-026",
+          "use-time-travel-98f2b0-000",
+          "graph-api-5cf6d2-023",
+          "multiple-subgraphs-b3be70-002",
+          "backward-compatibility-72015a-000",
+          "langgraph-549717-011",
+          "graph-api-5cf6d2-039",
+          "use-time-travel-98f2b0-001"
+        ],
+        "hybrid": [
+          "use-time-travel-98f2b0-000",
+          "functional-api-c36c58-013",
+          "graph-api-5cf6d2-039",
+          "checkpointers-2fc5dd-003",
+          "fault-tolerance-bdb64d-007",
+          "use-time-travel-98f2b0-001",
+          "functional-api-c36c58-014",
+          "workflow-overview-5b7aec-003"
+        ]
+      }
+    },
+    {
+      "id": "cx-08",
+      "type": "cross_doc",
+      "gold_chunks": [
+        "use-subgraphs-31ff8e-000",
+        "child-workflows-fd021e-000"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "child-workflows-fd021e-000",
+          "langgraph-549717-027",
+          "use-subgraphs-31ff8e-007",
+          "temporal-client-eb6c31-017",
+          "child-workflows-fe22d4-001",
+          "use-subgraphs-31ff8e-008",
+          "streaming-74e1bb-030",
+          "langgraph-549717-023"
+        ],
+        "bm25_retrieve": [
+          "child-workflows-fd021e-000",
+          "langgraph-549717-027",
+          "child-workflows-fe22d4-001",
+          "child-workflows-fd021e-003",
+          "child-workflows-fd021e-006",
+          "cost-optimization-510f1b-016",
+          "use-subgraphs-31ff8e-007",
+          "temporal-client-eb6c31-017"
+        ],
+        "vector": [
+          "langgraph-549717-023",
+          "langgraph-549717-004",
+          "langgraph-549717-000",
+          "overview-4feec2-002",
+          "langgraph-549717-024",
+          "langgraph-549717-027",
+          "langgraph-549717-021",
+          "use-subgraphs-31ff8e-013"
+        ],
+        "hybrid": [
+          "langgraph-549717-027",
+          "langgraph-549717-023",
+          "use-subgraphs-31ff8e-013",
+          "use-subgraphs-31ff8e-032",
+          "use-subgraphs-31ff8e-005",
+          "add-memory-273699-013",
+          "event-streaming-b4f424-010",
+          "child-workflows-fd021e-000"
+        ]
+      }
+    },
+    {
+      "id": "tb-01",
+      "type": "table",
+      "gold_chunks": [
+        "llama3-paper-f6b3d7-012"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "llama3-paper-f6b3d7-012",
+          "llama3-paper-f6b3d7-109",
+          "llama3-paper-f6b3d7-123",
+          "llama3-paper-f6b3d7-107",
+          "llama3-paper-f6b3d7-108",
+          "llama3-paper-f6b3d7-124",
+          "llama3-paper-f6b3d7-125",
+          "llama3-paper-f6b3d7-101"
+        ],
+        "bm25_retrieve": [
+          "llama3-paper-f6b3d7-012",
+          "llama3-paper-f6b3d7-109",
+          "llama3-paper-f6b3d7-123",
+          "llama3-paper-f6b3d7-011",
+          "llama3-paper-f6b3d7-107",
+          "llama3-paper-f6b3d7-108",
+          "llama3-paper-f6b3d7-124",
+          "llama3-paper-f6b3d7-021"
+        ],
+        "vector": [
+          "llama3-paper-f6b3d7-034",
+          "llama3-paper-f6b3d7-071",
+          "llama3-paper-f6b3d7-073",
+          "llama3-paper-f6b3d7-107",
+          "llama3-paper-f6b3d7-032",
+          "llama3-paper-f6b3d7-002",
+          "llama3-paper-f6b3d7-028",
+          "llama3-paper-f6b3d7-001"
+        ],
+        "hybrid": [
+          "llama3-paper-f6b3d7-107",
+          "llama3-paper-f6b3d7-123",
+          "llama3-paper-f6b3d7-012",
+          "llama3-paper-f6b3d7-108",
+          "llama3-paper-f6b3d7-021",
+          "llama3-paper-f6b3d7-011",
+          "llama3-paper-f6b3d7-027",
+          "llama3-paper-f6b3d7-002"
+        ]
+      }
+    },
+    {
+      "id": "tb-02",
+      "type": "table",
+      "gold_chunks": [
+        "llama3-paper-f6b3d7-012"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "llama3-paper-f6b3d7-096",
+          "llama3-paper-f6b3d7-013",
+          "llama3-paper-f6b3d7-012",
+          "llama3-paper-f6b3d7-011",
+          "llama3-paper-f6b3d7-094",
+          "llama3-paper-f6b3d7-026",
+          "llama3-paper-f6b3d7-027",
+          "llama3-paper-f6b3d7-055"
+        ],
+        "bm25_retrieve": [
+          "llama3-paper-f6b3d7-012",
+          "llama3-paper-f6b3d7-026",
+          "llama3-paper-f6b3d7-011",
+          "llama3-paper-f6b3d7-094",
+          "llama3-paper-f6b3d7-027",
+          "llama3-paper-f6b3d7-096",
+          "llama3-paper-f6b3d7-013",
+          "llama3-paper-f6b3d7-055"
+        ],
+        "vector": [
+          "llama3-paper-f6b3d7-027",
+          "llama3-paper-f6b3d7-032",
+          "llama3-paper-f6b3d7-052",
+          "llama3-paper-f6b3d7-055",
+          "llama3-paper-f6b3d7-001",
+          "llama3-paper-f6b3d7-071",
+          "llama3-paper-f6b3d7-002",
+          "llama3-paper-f6b3d7-061"
+        ],
+        "hybrid": [
+          "llama3-paper-f6b3d7-027",
+          "llama3-paper-f6b3d7-055",
+          "llama3-paper-f6b3d7-011",
+          "llama3-paper-f6b3d7-012",
+          "llama3-paper-f6b3d7-002",
+          "llama3-paper-f6b3d7-094",
+          "llama3-paper-f6b3d7-083",
+          "llama3-paper-f6b3d7-054"
+        ]
+      }
+    },
+    {
+      "id": "tb-03",
+      "type": "table",
+      "gold_chunks": [
+        "limits-36e093-001"
+      ],
+      "rankings": {
+        "bm25_body": [
+          "event-df607f-004",
+          "limits-36e093-001",
+          "external-storage-6e729e-001",
+          "worker-6fd450-008",
+          "external-storage-b632cd-009",
+          "worker-alerting-4b1c41-009",
+          "basics-f9a6c4-002",
+          "multi-cluster-replicatio-4246a2-005"
+        ],
+        "bm25_retrieve": [
+          "event-df607f-004",
+          "limits-36e093-001",
+          "external-storage-6e729e-001",
+          "worker-6fd450-008",
+          "external-storage-b632cd-009",
+          "worker-alerting-4b1c41-009",
+          "basics-f9a6c4-002",
+          "multi-cluster-replicatio-4246a2-005"
+        ],
+        "vector": [
+          "event-df607f-004",
+          "limits-36e093-001",
+          "worker-alerting-4b1c41-004",
+          "cost-governance-9e3005-014",
+          "event-df607f-000",
+          "worker-6fd450-008",
+          "worker-alerting-4b1c41-005",
+          "managing-aps-limits-f76289-022"
+        ],
+        "hybrid": [
+          "event-df607f-004",
+          "limits-36e093-001",
+          "worker-6fd450-008",
+          "event-df607f-000",
+          "worker-alerting-4b1c41-009",
+          "event-df607f-003",
+          "event-df607f-002",
+          "dotnet-90baeb-009"
+        ]
+      }
+    }
+  ]
+}

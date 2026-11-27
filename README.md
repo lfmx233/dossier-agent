@@ -4,7 +4,7 @@
 
 Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档共 227 篇，加一篇 92 页论文，采集 228 个文件，解析后合计约 268 万字符。你用中文提问，它拆解问题、检索、逐条核对证据，给出带页码和章节的引用。进程被杀掉可以续跑，预算花完会停。
 
-> 状态：W8 完成。W4 的 30 题真机主评测 B0 43.3%、B1 78.3%、B2 91.7%；W5 修掉四道失败题后，B2 30 题到 100.0%（60/60），但引用支撑率从 90.3% 降到 79.0%；W6 补表格列对齐后 B2 仍 100.0%，引用回到 84.7%，仍低于 W4 的 90.3%，这些数字要一起看。W7 给 SSE 事件加了递增 id 与 Last-Event-ID 重放，取消会关闭正在等待的 HTTP 客户端，不再等模型超时。W8 把 answerer 的 quote 扩到完整段落并收紧引用外限定词，B2 仍 100.0%，引用支撑率 84.7%→97.9%（139/142）；但引用总数从 203 降到 142，3 条 weak 仍在，不能当作同粒度改善。界面在真实 Chrome 里点过提交、SSE、刷新、记忆、反馈与取消；换目录、非可编辑安装、无 Ollama 的便携链路跑通。主报告 [eval/report.md](eval/report.md)，W5 复测 [eval/report_w5.md](eval/report_w5.md)，W6 复测 [eval/report_w6.md](eval/report_w6.md)，W8 复测 [eval/report_w8.md](eval/report_w8.md)，消融 [eval/report_ablation.md](eval/report_ablation.md)，记录见 [docs/W8.md](docs/W8.md)、[docs/W7.md](docs/W7.md)、[docs/W6.md](docs/W6.md)、[docs/W5.md](docs/W5.md)、[docs/W4.md](docs/W4.md) 与 W0–W3 文档。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
+> 状态：W9 完成。W4 的 30 题真机主评测 B0 43.3%、B1 78.3%、B2 91.7%；W5 修掉四道失败题后，B2 30 题到 100.0%（60/60），但引用支撑率从 90.3% 降到 79.0%；W6 补表格列对齐后 B2 仍 100.0%，引用回到 84.7%；W8 把 answerer 的 quote 扩到完整段落并收紧引用外限定词，B2 仍 100.0%，引用支撑率到 97.9%（139/142）。W9 实现 A4 向量通道（fastembed + bge-small-en-v1.5，2,726 个 chunk 向量），同批 30 题 A4 95.0% vs B2 100.0%，引用 97.2% vs 99.3%，检索 top-8 也低于 BM25；A4 保持可选、默认关闭。界面在真实 Chrome 里点过提交、SSE、刷新、记忆、反馈与取消；换目录、非可编辑安装、无 Ollama 的便携链路跑通。主报告 [eval/report.md](eval/report.md)，W5 复测 [eval/report_w5.md](eval/report_w5.md)，W6 复测 [eval/report_w6.md](eval/report_w6.md)，W8 复测 [eval/report_w8.md](eval/report_w8.md)，W9 的 A4 报告 [eval/report_w9.md](eval/report_w9.md)，消融 [eval/report_ablation.md](eval/report_ablation.md)，记录见 [docs/W9.md](docs/W9.md)、[docs/W8.md](docs/W8.md)、[docs/W7.md](docs/W7.md)、[docs/W6.md](docs/W6.md)、[docs/W5.md](docs/W5.md)、[docs/W4.md](docs/W4.md) 与 W0–W3 文档。接口、阈值、验收口径以 [docs/PLAN.md](docs/PLAN.md) 为准。
 
 ## 它要解决的三个问题
 
@@ -41,7 +41,7 @@ Dossier Agent 是一个长文档研究 Agent。语料是两套英文技术文档
 
 ## 快速开始
 
-W8 完成后能跑通「中文问题 → 规划 → 检索 → 核验 → 回答/拒答」，kill 后 resume，以及 serve 起来的单页界面；前端已在真实 Chrome 里点过提交、SSE、刷新快照、记忆、反馈和取消，W7 补了断线重放与可中断的取消，W8 补了 quote 上下文扩展。30 题真机主评测、W5 四题修复复测、W6 表格核验复测、W8 引用复测与 a1/a2/a3 消融已完成，全量测试 115 passed；没有 `DEEPSEEK_API_KEY` 时，规划走确定性路径，重排降级为 RRF 顺序，核验只做字面检查，链路仍然可跑；`eval report` 会拒绝生成假报告。
+W9 完成后能跑通「中文问题 → 规划 → 检索 → 核验 → 回答/拒答」，kill 后 resume，以及 serve 起来的单页界面；前端已在真实 Chrome 里点过提交、SSE、刷新快照、记忆、反馈和取消。30 题真机主评测、W5 四题修复复测、W6 表格核验复测、W8 引用复测、W9 A4 向量对比与 a1/a2/a3 消融已完成，全量测试 123 passed。默认链路不依赖 Ollama；A4 是可选的本地 ONNX 向量通道，默认关闭，步骤见 [docs/W9.md](docs/W9.md)。没有 `DEEPSEEK_API_KEY` 时，规划走确定性路径，重排降级为 RRF 顺序，核验只做字面检查，链路仍然可跑；`eval report` 会拒绝生成假报告。
 
 ```powershell
 python -m venv .venv
@@ -136,6 +136,7 @@ flowchart LR
 - A1 去掉语义核验，只留字面核验。
 - A2 去掉 LLM 重排。
 - A3 去掉记忆召回。
+- A4 在 B2 上打开向量通道（可选，需要本地 embedding 模型和向量索引）。
 
 指标：答案正确率、引用支撑率、拒答准确率、澄清准确率、单题成本、p50/p95 延迟。判定用固定 rubric 的 LLM judge，2/1/0 三档；人工复核 10 条见 [eval/human_review.md](eval/human_review.md)。
 
@@ -210,6 +211,31 @@ W8 不改检索、状态机和核验阈值，只改 answerer 返回的 quote：`
 
 引用从 203 降到 142：扩展后的长 quote 常被多条 claim 共用，最终按 `(chunk_id, quote)` 去重合并；97.9% 与 84.7% 的分母不同，不能按“修好 58 条”讲。142 里仍有 3 条 weak：lg-01 的第三模式被 900 字符上限截掉、tp-01 的“只传标识符”和 na-01 的 exactly-once 标签原文没有。把上限试到 1200 能补 lg-01，但 30 题复测中 cx-08 从 2 掉到 1，已停止并回退，交付仍是 900 的完整运行。只跑了 B2，没有重跑 B0/B1/消融；单 judge、一次运行，不外推。全量测试 115 passed。
 
+### W9 A4 向量通道与检索负结果
+
+W9 把 PLAN 里一直没实现的 A4 补上了。后端不是 Ollama，而是 `fastembed` + 本地 ONNX 模型 `BAAI/bge-small-en-v1.5`：384 维、66 MB，CPU 可跑，模型文件不进 Git。索引 schema 升到 v5，新增 `chunk_embeddings`；检索用加权 RRF，BM25 权重 1.0、向量权重 0.5，没有直接替换 BM25。2,726 个 chunk 的真实索引建在独立库 `data/w9_eval`。
+
+检索对比（21 道 answerable，k=8）：
+
+| 配置 | hit@8 | recall@8 | mrr@8 |
+| --- | ---: | ---: | ---: |
+| BM25 body | **0.905** | 0.786 | **0.684** |
+| BM25 + heading | 0.857 | 0.738 | 0.536 |
+| 纯向量 | 0.524 | 0.452 | 0.335 |
+| 混合（0.5 加权 RRF） | 0.810 | 0.714 | 0.387 |
+| union30（只扩候选池） | 0.905 | **0.881** | 0.684 |
+
+30 题同批结果（[报告](eval/report_w9.md)，逐题 [rows_w9.jsonl](eval/results/rows_w9.jsonl)）：
+
+| 配置 | 正确率 | 引用支撑率 | 无答案拒答 | 歧义澄清 | 单题成本 | p50 / p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| B2 | **100.0%（60/60）** | 99.3%（147/148） | 100%（5/5） | 100%（4/4） | $0.0024 | 6.9s / 10.8s |
+| A4 | 95.0%（57/60） | 97.2%（140/144） | 100%（5/5） | 100%（4/4） | $0.0024 | 7.2s / 11.6s |
+
+A4 的三分失在 cx-04、cx-07、cx-08 三道跨文档题；cross_doc 从 B2 的 100.0% 降到 81.2%。这不是“向量提升了正确率”的结果，而是负结果：稠密通道在 top-8 上不如精确词项，混合 RRF 也会把证据挤出 top-8。唯一正向信号是 union30 的 recall 0.881（BM25 top30 + 向量 top30 只扩候选池），但这条路径尚未接入 Agent，也没有 30 题复测，不能写成已完成。
+
+因此 A4 保持可选、默认关闭：`dossier run --vector`、前端复选框、`dossier eval report --configs a4` 都能复现；默认路径仍是 BM25，W8 的交付结果不受影响。B2 已 100.0%，单次 30 题也看不出统计显著差异；A4 的 -5.0 pp 只描述这批题。全量测试 123 passed。模型下载、建索引和评测命令见 [docs/W9.md](docs/W9.md)。
+
 ## 设计取舍
 
 ### 不用 LangGraph 起手
@@ -218,9 +244,9 @@ W8 不改检索、状态机和核验阈值，只改 answerer 返回的 quote：`
 
 ### 默认 BM25，不默认向量库
 
-语料是英文，问题是中文，直接做 embedding 的跨语言召回并不稳。v1 的做法是让规划步骤把中文问题翻成英文检索词，再用 FTS5 的 BM25 召回；标题命中只在正文召回结果上加分，不单独占候选位；融合后由 LLM 重排。向量通道留了接口，装了 Ollama 可以开 `nomic-embed-text` 做消融，不装也能跑。
+语料是英文，问题是中文，直接做 embedding 的跨语言召回并不稳。v1 的做法是让规划步骤把中文问题翻成英文检索词，再用 FTS5 的 BM25 召回；标题命中只在正文召回结果上加分，不单独占候选位；融合后由 LLM 重排。
 
-这个选择有代价：同义改写的召回不如稠密向量。所以评测里有一组「改写鲁棒性」的题，如果 BM25 明显吃亏，W3 再把向量通道转正。
+W9 把 A4 向量通道真正实现并评测了：本地 ONNX 模型、schema v5、加权 RRF，不再依赖 Ollama。结果是负的——纯向量 top-8 0.524、混合 0.810，都低于 BM25 body 的 0.905；30 题 A4 95.0% 也低于 B2 100.0%。所以它保持可选、默认关闭，而不是把默认检索换掉。向量唯一有信号的地方是 union30 候选池（recall 0.881），但这只是离线指标，尚未接入 Agent；等它接入并有 30 题结果，再谈是否转正。
 
 ### 引用必须绑定 span
 
@@ -234,7 +260,7 @@ W8 不改检索、状态机和核验阈值，只改 answerer 返回的 quote：`
 
 DeepSeek 按 token 计价，单价随官方调价和时段变化，这里按每百万输入 $0.15、输出 $0.6 的保守档估算，实际以账单为准。
 
-一次问答通常 3–7 次调用；W4 的 30 题主评测 B2 单题 $0.0024，三套配置合计约 $0.102，四套消融约 $0.264；W5 的 B2 复测单题 $0.0027、30 题合计 $0.0807；W6 的 B2 复测单题 $0.0029、30 题合计 $0.0875；W8 的 B2 复测单题 $0.0024、30 题合计 $0.0724。累计约 $0.606。预算上限按单题 $0.03 写死，超了就降级回答。
+一次问答通常 3–7 次调用；W4 的 30 题主评测 B2 单题 $0.0024，三套配置合计约 $0.102，四套消融约 $0.264；W5 的 B2 复测单题 $0.0027、30 题合计 $0.0807；W6 的 B2 复测单题 $0.0029、30 题合计 $0.0875；W8 的 B2 复测单题 $0.0024、30 题合计 $0.0724；W9 的 B2+A4 两套 60 题合计 $0.1461。累计约 $0.752。预算上限按单题 $0.03 写死，超了就降级回答。
 
 ## 目录
 
@@ -256,6 +282,7 @@ dossier-agent/
 │  ├─ W6.md                  # 表格引用的列对齐修复与复测
 │  ├─ W7.md                  # SSE 断线重放与可中断取消
 │  ├─ W8.md                  # 引用上下文扩展与 B2 复测
+│  ├─ W9.md                  # A4 向量通道、检索负结果与恢复语义
 │  └─ assets/                # 真实浏览器截图
 ├─ eval/
 │  ├─ questions.jsonl        # 30 题，W0 产出
@@ -266,6 +293,7 @@ dossier-agent/
 │  ├─ report_w5.md           # W5 四题修复后的 B2 复测
 │  ├─ report_w6.md           # W6 表格核验后的 B2 复测
 │  ├─ report_w8.md           # W8 引用扩展后的 B2 复测
+│  ├─ report_w9.md           # W9 A4 与同批 B2 对比
 │  ├─ report_ablation.md     # 消融报告
 │  └─ results/               # 评测 JSONL，运行时生成
 ├─ src/dossier_agent/
@@ -277,12 +305,12 @@ dossier-agent/
 │  ├─ api/                   # FastAPI、SSE、单页前端
 │  ├─ corpus/                # 采集、解析、分块
 │  ├─ index/                 # SQLite schema、FTS5、RRF、邻居扩展
-│  ├─ retrieval/             # LLM 重排
+│  ├─ retrieval/             # LLM 重排、可选的 fastembed 向量后端
 │  ├─ agent/                 # 状态机、预算、核验、拒答、记忆
 │  ├─ llm/                   # DeepSeek 客户端
 │  └─ eval/                  # BM25 baseline、B0/B1、judge、评测调度、报告
 ├─ tests/
-└─ data/                     # 运行时数据，不进 Git
+└─ data/                     # 运行时数据与本地词向量模型，不进 Git
 ```
 
 ## 路线
@@ -298,6 +326,7 @@ dossier-agent/
 | W6 | 1 天 | 修表格引用的列对齐，B2 复测 | ✅ 2026-11-27，B2 100.0%，引用 84.7%，表格 100%，见 [docs/W6.md](docs/W6.md)；tag v0.1.2 仅在本地 |
 | W7 | 1 天 | SSE 断线重放与取消中断 | ✅ 2026-11-27，109 tests，真实 SSE 重放与慢 HTTP 取消验证，见 [docs/W7.md](docs/W7.md)；tag v0.1.3 仅在本地 |
 | W8 | 1 天 | quote 上下文扩展与引用复测 | ✅ 2026-11-27，B2 100.0%，引用 97.9%，115 tests，见 [docs/W8.md](docs/W8.md)；tag v0.1.4 仅在本地 |
+| W9 | 1 天 | A4 向量通道、检索对比、恢复语义 | ✅ 2026-11-27，A4 95.0% vs B2 100.0%，检索 top-8 低于 BM25，123 tests，见 [docs/W9.md](docs/W9.md)；tag v0.1.5 仅在本地 |
 
 ## 不做
 

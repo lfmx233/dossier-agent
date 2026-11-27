@@ -180,3 +180,40 @@ def test_a1_turns_off_semantic_verification(tmp_path):
     )
     assert rows[0]["score"] is None
     assert any("消融" in warning for warning in rows[0]["warnings"])
+
+
+class FakeEmbedder:
+    name = "fake-embed"
+
+    def embed_query(self, text):
+        return [1.0, 0.0]
+
+    def embed_passages(self, texts):
+        return [[1.0, 0.0] for _ in texts]
+
+
+def test_a4_uses_the_embedding_channel(tmp_path):
+    db = _db(tmp_path)
+    conn = store.connect(db)
+    try:
+        store.put_embeddings(
+            conn,
+            [{"chunk_id": "c-000", "vector": [1.0, 0.0]}],
+            model="fake-embed",
+            created_at="2026-01-01T00:00:00+00:00",
+        )
+    finally:
+        conn.close()
+
+    rows = run_eval(
+        ["a4"],
+        questions=[OK_Q],
+        client=FakeClient(),
+        db_path=db,
+        embedder=FakeEmbedder(),
+    )
+
+    assert len(rows) == 1
+    assert rows[0]["config"] == "a4"
+    assert rows[0]["error"] is None
+    assert rows[0]["score"] == 2
